@@ -8,8 +8,8 @@ Branch `hub-spaces`, December 2026.
 off, and whoever built the box has just stepped out.**
 
 I measured it before believing it. The floor tiles in `carsnew.png` give the
-camera back almost to the pixel. If one tile is 5 cm, the eye is 47 cm from the
-ground and 58 cm from the brass edge. That is somebody sitting on the floor in
+camera back almost to the pixel. If one tile is 7 cm, the eye is 65 cm from the
+ground and 81 cm from the brass edge. That is somebody sitting on the floor in
 front of a model.
 
 So the room goes further in four directions: out, down, behind, and through.
