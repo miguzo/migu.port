@@ -1,0 +1,227 @@
+"use client";
+import {
+  useCallback, useEffect, useRef,
+  type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject,
+} from "react";
+import type { SpaceId } from "@/components/spaces/types";
+import { boxStyle, OPENINGS, outlineClip, PICTURE_BOX, PICTURE_H, PICTURE_W } from "./geometry";
+import { createOpenings, type OpeningsEngine } from "./openings-engine";
+import { ENABLED_SPACES, warmSpace } from "./registry";
+import type { HeldPointer } from "./useSpaces";
+import styles from "./hub.module.css";
+
+/** A finger has no hover, so it is shown the movement for this long first. */
+const PRESS_MS = 350;
+
+/** The strip on the wall: how far to pull, and how much of that is enough. */
+const PULL_PX = 90;
+const PULL_ENOUGH = 0.62;
+const PULL_SLOP_PX = 6;
+
+export type EngineRef = MutableRefObject<OpeningsEngine | null>;
+
+/**
+ * The movement of the openings, painted over the picture and only where it
+ * moves. It goes inside the element that holds the picture, so it is blurred
+ * with it when an object is hovered. Decorative: without it everything opens.
+ */
+export function OpeningsCanvas({
+  engine, image, paused, reduced,
+}: {
+  engine: EngineRef;
+  image: RefObject<HTMLImageElement | null>;
+  paused: boolean;
+  reduced: boolean;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const pausedNow = useRef(paused);
+
+  useEffect(() => {
+    if (!canvas.current || !image.current || ENABLED_SPACES.size === 0) return;
+    const made = createOpenings(canvas.current, image.current, ENABLED_SPACES, reduced);
+    engine.current = made;
+    made?.setRunning(!pausedNow.current);
+    return () => {
+      made?.destroy();
+      engine.current = null;
+    };
+  }, [engine, image, reduced]);
+
+  useEffect(() => {
+    pausedNow.current = paused;
+    engine.current?.setRunning(!paused);
+  }, [engine, paused]);
+
+  return (
+    <canvas
+      ref={canvas}
+      aria-hidden
+      data-openings
+      style={{ position: "absolute", pointerEvents: "none" }}
+    />
+  );
+}
+
+/** The places to touch. Under the older zones, which win where they overlap. */
+export function OpeningZones({
+  engine, onOpen,
+}: {
+  engine: EngineRef;
+  /** Resolves false when the space did not open after all. */
+  onOpen: (id: SpaceId, held?: HeldPointer) => Promise<boolean>;
+}) {
+  const layer = useRef<HTMLDivElement>(null);
+  const pressed = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pull = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const point = (e: ReactPointerEvent) => {
+    const r = layer.current?.getBoundingClientRect();
+    if (!r?.width) return null;
+    const x = ((e.clientX - r.left) / r.width) * PICTURE_W;
+    const y = ((e.clientY - r.top) / r.height) * PICTURE_H;
+    engine.current?.point(x, y);
+    return { x, y };
+  };
+
+  const open = useCallback(async (id: SpaceId, held?: HeldPointer) => {
+    const opened = await onOpen(id, held);
+    // Opened: the strip stays rolled up until the visitor is back.
+    if (opened) engine.current?.hover(id, false);
+    else engine.current?.release();
+  }, [engine, onOpen]);
+
+  const peel = useCallback(() => {
+    if (engine.current) engine.current.peel(() => open("cafeteria"));
+    else open("cafeteria");
+  }, [engine, open]);
+
+  const onDown = (id: SpaceId, e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    const at = point(e);
+    pressed.current = performance.now();
+    clearTimeout(timer.current);
+    if (e.pointerType === "touch") {
+      warmSpace(id);
+      engine.current?.hover(id, true);
+    }
+    if (id === "under") {
+      if (at) engine.current?.drop(at.x, at.y);
+      open(id, { id: e.pointerId, touch: e.pointerType === "touch" });
+    } else if (id === "cafeteria") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pull.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    }
+  };
+
+  const onMove = (e: ReactPointerEvent) => {
+    point(e);
+    const p = pull.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dx = p.x - e.clientX;
+    const dy = Math.abs(e.clientY - p.y);
+    if (!p.moved && Math.hypot(dx, dy) < PULL_SLOP_PX) return;
+    p.moved = true;
+    // It comes off to the left. Pulling up or down helps, but less.
+    const amount = 0.3 + (Math.max(0, dx) + dy * 0.45) / PULL_PX;
+    if (amount >= 0.3 + PULL_ENOUGH) {
+      pull.current = null;
+      peel();
+    } else {
+      engine.current?.pull(amount);
+    }
+  };
+
+  const onUp = (id: SpaceId, e: ReactPointerEvent) => {
+    if (id === "cafeteria") {
+      const p = pull.current;
+      if (!p || p.id !== e.pointerId) return;
+      pull.current = null;
+      if (!p.moved) return peel();
+      engine.current?.pull(null);
+    }
+    // A finger that slid away never becomes a click. Let it settle.
+    if (e.pointerType === "touch" && id !== "under") {
+      timer.current = setTimeout(() => engine.current?.hover(id, false), 90);
+    }
+  };
+
+  const onCancel = (id: SpaceId) => {
+    pull.current = null;
+    engine.current?.pull(null);
+    if (id !== "under") engine.current?.hover(id, false);
+  };
+
+  const onClick = (id: SpaceId, touch: boolean, detail: number) => {
+    if (id === "under" || id === "cafeteria") {
+      // Already handled by the pointer. detail 0 is a click without one, from
+      // assistive technology.
+      if (detail !== 0) return;
+      if (id === "cafeteria") peel();
+      else open(id);
+      return;
+    }
+    clearTimeout(timer.current);
+    const seen = performance.now() - pressed.current;
+    if (touch && seen < PRESS_MS) timer.current = setTimeout(() => open(id), PRESS_MS - seen);
+    else open(id);
+  };
+
+  const lastType = useRef("mouse");
+
+  return (
+    <div ref={layer} data-picture style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
+      {OPENINGS.filter((o) => ENABLED_SPACES.has(o.id)).map((o) => {
+        const box = boxStyle(o.box);
+        const touch = o.touchBox && boxStyle(o.touchBox);
+        const vars = {
+          "--l": box.left, "--t": box.top, "--w": box.width, "--h": box.height,
+          ...(o.outline && { "--clip": outlineClip(o.outline, o.box) }),
+          ...(touch && {
+            "--tl": touch.left, "--tt": touch.top, "--tw": touch.width, "--th": touch.height,
+            "--tclip": "none",
+          }),
+          pointerEvents: "auto",
+        } as CSSProperties;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            tabIndex={-1}
+            aria-label={o.label}
+            data-opening={o.id}
+            className={[
+              styles.opening,
+              o.id === "floor" && styles.floor,
+              (o.id === "under" || o.id === "cafeteria") && styles.held,
+            ].filter(Boolean).join(" ")}
+            style={vars}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "touch") return;
+              warmSpace(o.id);
+              point(e);
+              engine.current?.hover(o.id, true);
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== "touch") engine.current?.hover(o.id, false);
+            }}
+            onPointerDown={(e) => {
+              lastType.current = e.pointerType;
+              onDown(o.id, e);
+            }}
+            onPointerMove={onMove}
+            onPointerUp={(e) => onUp(o.id, e)}
+            onPointerCancel={() => onCancel(o.id)}
+            onClick={(e) => onClick(o.id, lastType.current === "touch", e.detail)}
+            onContextMenu={(e) => {
+              // A long press is how one goes down the pool, not a menu.
+              if (lastType.current === "touch") e.preventDefault();
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}

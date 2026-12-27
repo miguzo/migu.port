@@ -1,0 +1,60 @@
+/*
+ * Only what an inline style cannot say: a fallback for dvh, and a different
+ * box for fingers.
+ *
+ * The frame keeps its 900:1260 ratio, because the zones are percentages of
+ * it. Its width is the one at which the picture (2127 x 1619) takes 96% of the
+ * window's height. HUB_SIZES in player-config.ts says the same thing to
+ * next/image and has to change with it.
+ */
+.room {
+  width: 100vw;
+  height: 100vh;
+}
+.frame {
+  --hub-w: min(100vw, 126.122vh, 1700px);
+  position: relative;
+  flex: none;
+  width: var(--hub-w);
+  height: calc(var(--hub-w) * 1.4);
+}
+@supports (height: 1dvh) {
+  .room {
+    height: 100dvh;
+  }
+  .frame {
+    --hub-w: min(100vw, 126.122dvh, 1700px);
+  }
+}
+
+.opening {
+  position: absolute;
+  z-index: 19;
+  left: var(--l);
+  top: var(--t);
+  width: var(--w);
+  height: var(--h);
+  clip-path: var(--clip, none);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.held {
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .opening {
+    left: var(--tl, var(--l));
+    top: var(--tt, var(--t));
+    width: var(--tw, var(--w));
+    height: var(--th, var(--h));
+    clip-path: var(--tclip, var(--clip, none));
+  }
+  /* The planks are 20px tall on a phone: reach into the empty space below. */
+  .floor {
+    height: calc(var(--h) + 52px);
+  }
+}
