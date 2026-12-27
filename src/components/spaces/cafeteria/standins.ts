@@ -1,12 +1,11 @@
 /**
- * Stand-ins for the rendered pictures, drawn from the plan.
- *
- * `loadImages` is the only door. To use real pictures, return them from there,
- * from /next/image/spaces/cafeteria/*.webp: same frames, same meaning.
+ * The pictures of the cafeteria: the rendered ones, or stand-ins drawn from
+ * the plan. `loadImages` is the only door, both have the same frames and the
+ * same meaning, and nothing else has to know which ones it got.
  */
 import {
   CHAIR, EYE, FITTING, GLASS, JELLY, MACHINE, OUTSIDE, PANEL, ROOM, ROWS, STOOL, TABLE, TABLES, TRAY,
-  mirrored, type Frame, type V3,
+  PORTRAIT, mirrored, type Frame, type V3,
 } from "./plan";
 import { drawOutside, drawPerson } from "./standins-outside";
 
@@ -23,6 +22,10 @@ export type Images = {
   /** Sixteen drawings of the person, 4 x 4, with alpha. */
   person: Picture;
 };
+
+/** True once row1 to row4, machine, snow, glass, outside and person are there. */
+const RENDERED = false;
+const ART = "/next/image/spaces/cafeteria/";
 
 type RGB = readonly [number, number, number];
 type Ctx = CanvasRenderingContext2D;
@@ -169,9 +172,9 @@ function disc(v: View, x: number, y: number, z: number, r: number, squash = 1): 
 
 type Plane = "floor" | "ceiling" | "left" | "right" | "far" | "near";
 
-const CORNERS: Record<Plane, V3[]> = (() => {
+/** The visitor's own wall is behind the eye, and in front of it in the glass. */
+const corners = (n: number): Record<Plane, V3[]> => {
   const { x, y, z } = ROOM;
-  const n = 0.3;
   return {
     floor: [[-x, 0, n], [x, 0, n], [x, 0, z], [-x, 0, z]],
     ceiling: [[-x, y, n], [x, y, n], [x, y, z], [-x, y, z]],
@@ -180,7 +183,9 @@ const CORNERS: Record<Plane, V3[]> = (() => {
     far: [[-x, 0, z], [x, 0, z], [x, y, z], [-x, y, z]],
     near: [[-x, 0, 0], [x, 0, 0], [x, y, 0], [-x, y, 0]],
   };
-})();
+};
+const CORNERS = corners(0.3);
+const MIRRORED = corners(0);
 const NORMAL: Record<Plane, V3> = {
   floor: [0, 1, 0], ceiling: [0, -1, 0], left: [1, 0, 0], right: [-1, 0, 0], far: [0, 0, -1], near: [0, 0, 1],
 };
@@ -217,9 +222,10 @@ function gloss(p: V3, light: number, mirror: boolean) {
  * and stretched, inside a sharp outline.
  */
 function plane(ctx: Ctx, v: View, which: Plane, albedo: RGB, light: number, hole?: V3[]) {
+  const outline = (v.mirror ? MIRRORED : CORNERS)[which];
   ctx.save();
   ctx.beginPath();
-  trace(ctx, v, CORNERS[which]);
+  trace(ctx, v, outline);
   if (hole) trace(ctx, v, hole);
   if (light === CUT) {
     ctx.fillStyle = "#000";
@@ -229,7 +235,7 @@ function plane(ctx: Ctx, v: View, which: Plane, albedo: RGB, light: number, hole
   }
   ctx.clip("evenodd");
   const cell = which === "floor" ? 5 : 9;
-  const pts = CORNERS[which].map((p) => at(v, p));
+  const pts = outline.map((p) => at(v, p));
   const x0 = Math.floor(clamp(Math.min(...pts.map((p) => p[0])), 0, v.w) / cell) - 1;
   const x1 = Math.ceil(clamp(Math.max(...pts.map((p) => p[0])), 0, v.w) / cell) + 1;
   const y0 = Math.floor(clamp(Math.min(...pts.map((p) => p[1])), 0, v.h) / cell) - 1;
@@ -576,8 +582,9 @@ function room(f: Frame, light: number) {
   const c = canvas(f.w, f.h);
   const ctx = c.getContext("2d", { alpha: false })!;
   const v: View = { f, w: f.w, h: f.h, mirror: false };
-  ctx.fillStyle = light === CUT ? "#fff" : "#000";
+  ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, f.w, f.h);
+  if (light === CUT) poly(ctx, v, windowCorners, "#fff");
   if (light >= 0 && light < 4) {
     const m: View = { ...v, mirror: true };
     ctx.save();
@@ -611,7 +618,7 @@ function room(f: Frame, light: number) {
 /** Lets the page breathe between two pictures. */
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-export async function loadImages(f: Frame, cancelled: () => boolean): Promise<Images | null> {
+async function drawImages(f: Frame, cancelled: () => boolean): Promise<Images | null> {
   const lights: HTMLCanvasElement[] = [];
   for (const light of [0, 1, 2, 3, MACHINE_LIGHT, SNOW_LIGHT, CUT]) {
     if (cancelled()) return null;
@@ -624,4 +631,28 @@ export async function loadImages(f: Frame, cancelled: () => boolean): Promise<Im
   return cancelled() ? null : {
     rows: lights.slice(0, 4), machine: lights[4], snow: lights[5], glass: lights[6], outside, person,
   };
+}
+
+const picture = (name: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(name));
+    img.src = `${ART}${name}.webp`;
+  });
+
+async function fetchImages(f: Frame): Promise<Images> {
+  const size = f === PORTRAIT ? "-small" : "";
+  const [row1, row2, row3, row4, machine, snow, glass, outside, person] = await Promise.all(
+    ["row1", "row2", "row3", "row4", "machine", "snow", "glass", "outside", "person"].map((n) => picture(n + size))
+  );
+  return { rows: [row1, row2, row3, row4], machine, snow, glass, outside, person };
+}
+
+/** Rejects when a picture is missing. Null when nobody wants them any more. */
+export async function loadImages(f: Frame, cancelled: () => boolean): Promise<Images | null> {
+  if (!RENDERED) return drawImages(f, cancelled);
+  const images = await fetchImages(f);
+  return cancelled() ? null : images;
 }

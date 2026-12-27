@@ -102,6 +102,9 @@ export function drawPerson(c: HTMLCanvasElement) {
   const h = c.height / POSES.rows;
   for (let i = 0; i < POSES.count; i++) {
     ctx.save();
+    ctx.beginPath();
+    ctx.rect((i % POSES.cols) * w, Math.floor(i / POSES.cols) * h, w, h);
+    ctx.clip();
     ctx.translate((i % POSES.cols) * w + w / 2, Math.floor(i / POSES.cols) * h + h);
     ctx.scale(w / CELL.w, -h / CELL.h);
     ctx.translate(0, CELL.foot);
@@ -194,15 +197,20 @@ function pose(ctx: CanvasRenderingContext2D, i: number) {
   limb([[-0.05, 1.553], [0, 1.566], [0.052, 1.552]], 0.018, "#c3d4f0");
   limb([[0.135, 0.52], [0.31, 0.52]], 0.014, "#b4c7e8");
 
-  // The other arm. It comes up from the elbow, not high, not sure.
+  // The other arm. The hand comes up in front of them, not high, not sure: seen
+  // from here the forearm gets short, then long again. It never leaves the cell.
   const s: [number, number] = [-0.18, 1.2];
-  const a = 0.17 + 0.34 * lift;
+  const a = 0.17 + 0.15 * lift;
   const e: [number, number] = [s[0] - Math.sin(a) * 0.27, s[1] - Math.cos(a) * 0.27];
-  const b = 0.02 + 2.72 * lift + wave;
-  const m: [number, number] = [e[0] - Math.sin(b) * 0.24, e[1] - Math.cos(b) * 0.24];
+  const b = 2.95 * lift;
+  const out = 0.045 + 0.02 * Math.sin(b) + wave * 0.24;
+  const m: [number, number] = [e[0] - out, e[1] - Math.cos(b) * 0.24];
   limb([s, e, m], 0.112, "#0f1730");
   limb([s, e, m], 0.095, COAT_LIT);
-  const q: [number, number] = [m[0] - Math.sin(b) * 0.055, m[1] - Math.cos(b) * 0.055];
-  shape("#c98240", () => ctx.ellipse(q[0], q[1], 0.046, 0.058, -b, 0, 7));
-  shape("#c98240", () => ctx.ellipse(q[0] + Math.cos(b) * 0.045, q[1] - Math.sin(b) * 0.045 - 0.01 * lift, 0.017, 0.03, -b - 0.5, 0, 7));
+  // The mitten goes on in the direction of the arm, and the thumb is inside.
+  const up1 = -Math.cos(b);
+  const q: [number, number] = [m[0] - out * 0.2, m[1] + up1 * 0.055];
+  const turn = up1 > 0 ? wave * 0.9 + 0.12 : -0.1;
+  shape("#c98240", () => ctx.ellipse(q[0], q[1], 0.046, 0.058 - 0.012 * Math.sin(b), turn, 0, 7));
+  shape("#c98240", () => ctx.ellipse(q[0] + 0.044, q[1] - 0.012 * up1, 0.016, 0.03, turn - 0.5 * up1, 0, 7));
 }
