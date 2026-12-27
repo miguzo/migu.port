@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { BackToMenu } from "@/components/BackToMenu";
-import { HUB_SIZES } from "@/lib/player-config";
+import { TV_SIZES } from "@/lib/player-config";
 
 /** Never hold the page black longer than this, even if the frame never loads. */
 const REVEAL_TIMEOUT_MS = 3000;
@@ -802,7 +802,7 @@ export default function VideoPage() {
           src="/next/image/tv_frame.png"
           alt="TV Frame"
           fill
-          sizes={HUB_SIZES}
+          sizes={TV_SIZES}
           priority
           onLoad={() => setFrameLoaded(true)}
           onError={() => setFrameLoaded(true)}

@@ -17,12 +17,22 @@ export function DustOverlay({
   /** Aspect ratio of the artwork, so motes stay inside the letterboxed picture. */
   aspect = 2127 / 1619,
   zIndex = 15,
+  paused = false,
 }: {
   count?: number;
   aspect?: number;
   zIndex?: number;
+  /** Holds the motes where they are, for when something covers the room. */
+  paused?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(paused);
+  const wake = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    wake.current?.();
+  }, [paused]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -38,6 +48,9 @@ export function DustOverlay({
     let w = 0;
     let h = 0;
     const art = { x: 0, y: 0, w: 0, h: 0 };
+    // The motes were tuned on a 900px wide picture. On a larger one they keep
+    // the same pace across the room, and grow a little so it stays as dusty.
+    let scale = 1;
 
     type Mote = {
       x: number; y: number;
@@ -66,6 +79,7 @@ export function DustOverlay({
         art.w = w;
         art.h = w / aspect;
       }
+      scale = Math.max(1, art.w / 900);
       art.x = (w - art.w) / 2;
       art.y = (h - art.h) / 2;
     };
@@ -103,8 +117,8 @@ export function DustOverlay({
 
       for (const m of motes) {
         m.phase += dt * 0.0012;
-        m.x += (m.vx + Math.sin(m.phase) * m.sway * 0.2) * dt * 0.06;
-        m.y += m.vy * dt * 0.06;
+        m.x += (m.vx + Math.sin(m.phase) * m.sway * 0.2) * dt * 0.06 * scale;
+        m.y += m.vy * dt * 0.06 * scale;
 
         // Drift upward and wrap around.
         if (m.y < art.y - 6) {
@@ -116,7 +130,7 @@ export function DustOverlay({
 
         // Just enough halo to keep a sub-pixel mote from disappearing —
         // a tight falloff, not a bloom.
-        const glow = m.r * 1.7;
+        const glow = m.r * 1.7 * Math.sqrt(scale);
         const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, glow);
         g.addColorStop(0, `rgba(240, 233, 214, ${m.a})`);
         g.addColorStop(0.55, `rgba(238, 230, 210, ${m.a * 0.30})`);
@@ -141,15 +155,17 @@ export function DustOverlay({
     // Don't burn cycles in a background tab.
     const onVisibility = () => {
       cancelAnimationFrame(raf);
-      if (!document.hidden) {
+      if (!document.hidden && !pausedRef.current) {
         last = performance.now();
         raf = requestAnimationFrame(frame);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
+    wake.current = onVisibility;
 
     return () => {
       cancelAnimationFrame(raf);
+      wake.current = null;
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
     };

@@ -10,8 +10,15 @@ import { projects } from "@/data/projects";
  */
 export const FRAME_SIZES = "(max-width: 439px) 98vw, 430px";
 
-/** The hub / cv / tv pages use a wider box: min(100vw, 900px). */
-export const HUB_SIZES = "(max-width: 900px) 100vw, 900px";
+/**
+ * The hub box: as wide as the window, until the picture (2127 x 1619) would
+ * take more than 96% of its height, and never past 1700px. The same formula
+ * lays the box out in components/hub/hub.module.css: change both or neither.
+ */
+export const HUB_SIZES = "min(100vw, 126.122vh, 1700px)";
+
+/** The tv page keeps the box the hub used to have: min(100vw, 900px). */
+export const TV_SIZES = "(max-width: 900px) 100vw, 900px";
 
 /** Layer order, previously scattered as inline magic numbers up to 10005. */
 export const Z = {
