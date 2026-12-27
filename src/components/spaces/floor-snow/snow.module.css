@@ -1,0 +1,70 @@
+.snow {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #19191b;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* The hub's own picture shows until the canvas has the same one ready. */
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+.snow[data-ready] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow {
+    transition-duration: 0.5s;
+  }
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.snow[data-pane] {
+  cursor: pointer;
+}
+
+/* For assistive technology. A hand is read by the page itself. */
+.box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+/* Without WebGL: the same pictures, stacked. */
+.flat {
+  position: absolute;
+  left: 0;
+  top: 0;
+  isolation: isolate;
+}
+.flat img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.flat img[data-l="snow"] {
+  opacity: var(--reveal, 0);
+}
+.flat img[data-l="empty"] {
+  opacity: var(--empty, 0);
+}
+.flat img[data-l="glass"] {
+  mix-blend-mode: screen;
+  opacity: var(--reveal, 0);
+  --keep: rgb(0 0 0 / calc(1 - var(--clear, 0)));
+  mask-image: radial-gradient(circle at var(--hx, 0) var(--hy, 0), var(--keep) calc(var(--hr, 1px) * 0.6), #000 calc(var(--hr, 1px) * 1.4));
+}
