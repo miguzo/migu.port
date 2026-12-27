@@ -22,10 +22,10 @@ the picture and in what it does under the hand.
 | `/hub?in=cafeteria` | the torn strip on the left wall. Held a moment, it can be looked through and dropped | one touch to sit down, then drag to look around | the torn paper, the red sign | complete |
 | `/hub?in=glass` | the glass in the desk | breathe on it, write in the fog. The word runs down and is kept nowhere | the leather around the glass | complete |
 | `/hub?in=under` | the black pool | hold to sink, let go, stay | one touch to rise | open: the picture works, what one does there will change |
-| `/hub?in=floor` | the brass edge | step back, pull the cord of the lamp | touch the picture | complete |
-| `/hub?in=floor&v=snow` | the brass edge | step back and be outside. A hand held on the lit pane takes the reflection of the snow away | a tap on the lit pane | in progress |
+| `/hub?in=floor` | the brass edge | step back and be outside in the snow. Pull down to walk further from the house, up to come closer | a touch on the lit pane, from any distance | in progress |
+| `/hub?in=floor&v=flat` | only its address | step back, pull the cord of the lamp | touch the picture, Escape | complete, kept to compare |
 
-The two floors are there to be compared. One of them will go.
+Every space is also left by Escape and by the back button of the browser.
 
 ## How they are built
 

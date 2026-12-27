@@ -13,7 +13,7 @@ export const ART = "/next/image/spaces/floor-snow/";
 export const HUB_RATIO = PICTURE_H / PICTURE_W;
 
 /** Left, top, right, bottom. */
-type Box = readonly [number, number, number, number];
+export type Box = readonly [number, number, number, number];
 
 export type Frame = {
   w: number;
@@ -28,6 +28,8 @@ export type Frame = {
   pane: (readonly [number, number])[];
   /** There is a glass.webp: light that lies on the panes, to be added. */
   glass: boolean;
+  /** There is a walk.json: one can go further back. */
+  walk?: boolean;
 };
 
 /**
@@ -45,29 +47,24 @@ export async function loadFrame(signal: AbortSignal): Promise<Frame> {
   return f;
 }
 
-/** Is this point on the pane? In hubs, from the centre of the picture. */
-export function onPane({ pane }: Frame, x: number, y: number) {
-  let inside = false;
-  for (let a = 0, b = pane.length - 1; a < pane.length; b = a++) {
-    const [ax, ay] = pane[a];
-    const [bx, by] = pane[b];
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
-  }
-  return inside;
-}
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Room left around the picture, so that one can still shift one's weight. */
+const SPARE_X = 1.025;
+const SPARE_Y = 1.015;
 
 /**
  * Where the hub picture ends up once the visitor is outside, in CSS pixels,
- * and how far the eye may still move without passing an edge of the picture.
+ * and how far the eye may still move without passing an edge of `inside`.
  */
-export function seat(f: Frame, vw: number, vh: number) {
+export function seat(f: Frame, vw: number, vh: number, inside: Box = [-f.left, -f.up, f.w - f.left, f.h - f.up]) {
   const [l, t, r, b] = vw < vh * 0.85 ? f.tall : f.wide;
-  const hub = Math.max(Math.min(vw / (r - l), vh / (b - t)), vw / f.w, vh / f.h);
-  const right = vw - (f.w - f.left) * hub;
-  const bottom = vh - (f.h - f.up) * hub;
-  const x = clamp(vw / 2 - ((l + r) / 2) * hub, right, f.left * hub);
-  const y = clamp(vh / 2 - ((t + b) / 2) * hub, bottom, f.up * hub);
-  return { x, y, hub, minX: right - x, maxX: f.left * hub - x, minY: bottom - y, maxY: f.up * hub - y };
+  const hub = Math.max(Math.min(vw / (r - l), vh / (b - t)), (vw / f.w) * SPARE_X, (vh / f.h) * SPARE_Y);
+  const [il, it, ir, ib] = inside;
+  const right = vw - ir * hub;
+  const bottom = vh - ib * hub;
+  const x = clamp(vw / 2 - ((l + r) / 2) * hub, right, -il * hub);
+  const y = clamp(vh / 2 - ((t + b) / 2) * hub, bottom, -it * hub);
+  return { x, y, hub, minX: right - x, maxX: -il * hub - x, minY: bottom - y, maxY: -it * hub - y };
 }
+

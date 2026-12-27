@@ -57,4 +57,12 @@ export type SpaceProps = {
   leaving: boolean;
   /** Call once the space has finished its own way out. The hub is under it. */
   onLeave: () => void;
+  /**
+   * Go straight into another space, without the hub between. This one stays
+   * on screen, and is heard, until the other has faded in over it. Call it
+   * once, then neither onLeave nor setRoom. `far` is where the other begins.
+   */
+  onPass: (to: SpaceId, far: number) => void;
+  /** Set when one came from another space: 0 is where this one begins, 1 its far end. */
+  far?: number;
 };

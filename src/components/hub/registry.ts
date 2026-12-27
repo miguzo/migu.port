@@ -9,11 +9,11 @@ type SpaceModule = { default: ComponentType<SpaceProps> };
  * its address is ignored.
  */
 const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
-  // Two versions, to compare: &v=snow in the address opens the second one.
+  // The first version is kept, to compare: only its address opens it.
   floor: () =>
-    new URLSearchParams(window.location.search).get("v") === "snow"
-      ? import("@/components/spaces/FloorSnow")
-      : import("@/components/spaces/Floor"),
+    version() === "flat"
+      ? import("@/components/spaces/Floor")
+      : import("@/components/spaces/FloorSnow"),
   under: () => import("@/components/spaces/Under"),
   cafeteria: () => import("@/components/spaces/Cafeteria"),
   glass: () => import("@/components/spaces/Glass"),
@@ -23,17 +23,21 @@ export const ENABLED_SPACES: ReadonlySet<SpaceId> = new Set(
   SPACE_IDS.filter((id) => LOADERS[id])
 );
 
+/** What &v= asks for. */
+const version = () => new URLSearchParams(window.location.search).get("v") ?? "";
+
 /** Never wait longer than this for a space's code. */
 const LOAD_TIMEOUT_MS = 15000;
 
-const cache = new Map<SpaceId, Promise<ComponentType<SpaceProps>>>();
+const cache = new Map<string, Promise<ComponentType<SpaceProps>>>();
 
 /**
  * Fetches a space's code once. Also used to warm it, on hover or on the first
  * touch. A failure is forgotten, so the next attempt really tries again.
  */
 export function loadSpace(id: SpaceId): Promise<ComponentType<SpaceProps>> {
-  const known = cache.get(id);
+  const key = `${id} ${version()}`;
+  const known = cache.get(key);
   if (known) return known;
   const loader = LOADERS[id];
   if (!loader) return Promise.reject(new Error(`No space called ${id}`));
@@ -46,8 +50,8 @@ export function loadSpace(id: SpaceId): Promise<ComponentType<SpaceProps>> {
     }),
   ]).finally(() => clearTimeout(timer));
 
-  cache.set(id, loading);
-  loading.catch(() => cache.delete(id));
+  cache.set(key, loading);
+  loading.catch(() => cache.delete(key));
   return loading;
 }
 

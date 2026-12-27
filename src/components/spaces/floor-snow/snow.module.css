@@ -26,7 +26,13 @@
   height: 100%;
 }
 
-.snow[data-pane] {
+.snow[data-hand="look"] {
+  cursor: grab;
+}
+.snow[data-hand="held"] {
+  cursor: grabbing;
+}
+.snow[data-hand="go"] {
   cursor: pointer;
 }
 
@@ -65,6 +71,4 @@
 .flat img[data-l="glass"] {
   mix-blend-mode: screen;
   opacity: var(--reveal, 0);
-  --keep: rgb(0 0 0 / calc(1 - var(--clear, 0)));
-  mask-image: radial-gradient(circle at var(--hx, 0) var(--hy, 0), var(--keep) calc(var(--hr, 1px) * 0.6), #000 calc(var(--hr, 1px) * 1.4));
 }

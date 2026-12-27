@@ -2,15 +2,18 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PICTURE_H, PICTURE_W } from "@/components/hub/geometry";
 import type { SpaceProps } from "./types";
-import { ART, EMPTY, HUB_RATIO, loadFrame, onPane, seat, type Frame } from "./floor-snow/frame";
+import { ART, EMPTY, HUB_RATIO, loadFrame, seat, type Box, type Frame } from "./floor-snow/frame";
 import { SnowRenderer, type Look, type Slot } from "./floor-snow/renderer";
 import { SnowSound } from "./floor-snow/sound";
+import { loadWalk, Stills, type Rect, type View } from "./stills";
 import styles from "./floor-snow/snow.module.css";
 
 /** Moving back from the picture, and going back into it. */
 const OUT_MS = 2900;
 const IN_MS = 1900;
 const FADE_MS = 500;
+/** From far out in the field one is home a little later. */
+const FAR_MS = 90;
 /** The canvas takes over from the page's own picture, which looks the same. */
 const TAKEOVER_MS = 180;
 /** Without its pictures there is no outside. Give the visitor the hub back. */
@@ -19,23 +22,23 @@ const LOAD_LIMIT_MS = 15000;
 const EMPTY_FROM = 0.3;
 const EMPTY_AT = 0.8;
 
-/** Shorter than this and without moving, a press on the pane is a knock. */
-const TAP_MS = 300;
+/** Moved less than this, a press was a touch. */
 const TAP_PX = 10;
-/** A hand is about 0.12 hub wide on the glass. A finger has to see past itself. */
-const HAND = 0.1;
-const HAND_PX = { mouse: 24, touch: 38 };
-/** Seconds for the light to go from under the hand, and to come back. */
-const CLEAR_S = 0.7;
-const COVER_S = 2;
-/** Breath gathers slowly, and stays longer. */
-const FOG_S = 1.6;
-const FOG_GONE_S = 7;
-
-/** Where one can stand. Moving is always from wherever one is to one of them. */
-type Station = "hub" | "outside";
-const FAR: Record<Station, number> = { hub: 0, outside: 1 };
-const MOVE_MS: Record<Station, number> = { hub: IN_MS, outside: OUT_MS };
+/** Each still stands this much further from the house than the one before. */
+const APART = Math.log(1.27);
+/** One pull is one step, and one step is so many stills. */
+const STEP = 3;
+const PULL_PX = 150;
+const WHEEL_PX = 140;
+const WHEEL_REST_MS = 170;
+/** This much of a step is meant. Less falls back. */
+const MEANT = 0.2;
+/** The first still gives way to the page's own picture over this much. */
+const JOIN = 0.1;
+/** Seen from further away the lit window is small. A finger is not. */
+const REACH = { mouse: 6, touch: 24 };
+/** Under this part of the window there is only snow. */
+const GROUND = 0.82;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const smooth = (a: number, b: number, v: number) => {
@@ -54,18 +57,11 @@ const picture = (src: string) =>
     img.src = src;
   });
 
-/** Opened from the hub, the address would name the other version. */
-function sayWhich() {
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has("in") || url.searchParams.get("v") === "snow") return;
-  url.searchParams.set("v", "snow");
-  window.history.replaceState(null, "", url);
-}
-
 export default function FloorSnow(props: SpaceProps) {
-  const { audio, direct, reduced, leaving, onLeave } = props;
+  const { audio, direct, reduced, leaving, onLeave, far = 0 } = props;
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const field = useRef<HTMLCanvasElement>(null);
   const flat = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLButtonElement>(null);
   /** Set once if there is no WebGL: plain images stand in for the canvas. */
@@ -84,15 +80,16 @@ export default function FloorSnow(props: SpaceProps) {
   useEffect(() => {
     const el = root.current!;
     const cv = canvas.current!;
+    const fieldCv = field.current!;
     const boxEl = box.current!;
     const size = Math.min(window.innerWidth, window.innerHeight) < 700 ? "-small" : "";
     const hubImage = document.querySelector<HTMLImageElement>("[data-picture] img");
     const hubSrc = hubImage?.currentSrc || "/next/image/carsnew.png";
-    sayWhich();
 
     let gone = false;
     let raf = 0;
     let gl: SnowRenderer | null = null;
+    let stills: Stills | null = null;
     const sound = new SnowSound(audio);
     const done = () => {
       if (gone) return;
@@ -102,29 +99,43 @@ export default function FloorSnow(props: SpaceProps) {
     };
 
     // ---------- STATE ----------
-    let phase: "load" | "moving" | "here" = "load";
-    let to: Station = "outside";
+    /** `here` is outside, wherever that is. `far` waits for the pictures there. */
+    let phase: "load" | "far" | "out" | "here" | "in" = "load";
     let since = performance.now();
-    /** 0 at the picture, 1 outside. */
-    let far = 0;
-    let farFrom = 0;
+    let lasts = OUT_MS;
+    /** The whole page fades, and what is under it is the hub. */
+    let fading = 0;
     let frame: Frame | null = null;
+    /**
+     * Where one stands, counted in stills. 0 is the first of them, at the
+     * window. Below 0 one is on the way out of the hub picture, `hubAt` is
+     * that picture itself.
+     */
+    let q = 0;
+    let from = 0;
+    let hubAt = -5;
+    /** Where the hand wants to be, and the stop it started from. */
+    let aim = 0;
+    let stop = 0;
+    let settled = false;
     /** Looking around: where the eye is, and where it is going. */
     const eye = { x: 0, y: 0, tx: 0, ty: 0 };
     const mouse = { x: 0, y: 0, seen: false };
-    let drag: null | { id: number; x: number; y: number; tx: number; ty: number } = null;
-    /** Pressed on the pane: in the window, and since when. */
-    let hold: null | { id: number; x: number; y: number; x0: number; y0: number; at: number; moved: boolean } = null;
-    /** Where the hand is or was, on the glass itself. */
-    const hand = { x: 0, y: 0, r: HAND };
-    let clear = 0;
-    let fog = 0;
+    let press: null | {
+      id: number; x: number; y: number; mouse: boolean; pane: boolean;
+      way: null | "walk" | "look"; tx: number;
+    } = null;
+    let wheelAt = 0;
+    const fingers = new Map<number, readonly [number, number]>();
+    let pinch: null | { apart: number; from: number } = null;
     let look: Look | null = null;
+    let view: View | null = null;
     let drawn = "";
+    let drawnFar = "";
 
     // ---------- PICTURES ----------
     const abort = new AbortController();
-    const limit = setTimeout(() => { if (phase === "load") done(); }, LOAD_LIMIT_MS);
+    const limit = setTimeout(() => { if (phase === "load" || phase === "far") done(); }, LOAD_LIMIT_MS);
     try {
       gl = new SnowRenderer(cv);
     } catch { /* plain images, once the frame is known */ }
@@ -144,83 +155,181 @@ export default function FloorSnow(props: SpaceProps) {
       frame = it;
       if (!gl) setPlain({ hub: hubSrc, size, frame });
       if (it.glass) put("glass", `${ART}glass${size}.webp`).catch(() => { /* clean panes, then */ });
-      move("outside", TAKEOVER_MS);
-      if (reduced) far = 1;
-      el.dataset.ready = "1";
-      sound.out(reduced ? 0.6 : OUT_MS / 1000, reduced);
+      const folder = `${ART}walk/`;
+      const walk = it.walk && gl
+        ? loadWalk(folder, abort.signal).then((walked) => { if (!gone) stills = new Stills(fieldCv, walked, folder); })
+        : Promise.reject(new Error("No walk"));
+      // Without it the window is as far as one goes.
+      walk.then(() => { if (far) phase = "far"; }, () => { if (far) begin(it); });
+      if (!far) begin(it);
     }).catch(done);
     put("empty", `${ART}empty.webp`).catch(() => { /* she stays */ });
 
-    // ---------- FROM ONE PLACE TO ANOTHER ----------
-    const move = (where: Station, delay = 0) => {
-      phase = "moving";
-      to = where;
-      since = performance.now() + delay;
-      farFrom = far;
+    const begin = (it: Frame) => {
+      if (gone) return;
+      phase = "out";
+      since = performance.now() + TAKEOVER_MS;
+      hubAt = q = from = reduced ? 0 : hubNow(it);
+      el.dataset.ready = "1";
+      sound.out(reduced ? 0.6 : OUT_MS / 1000, 0, reduced);
     };
+
+    // ---------- FROM ONE PLACE TO ANOTHER ----------
+    /** How far away the hub picture is from the window, in stills. */
+    const hubNow = (f: Frame) => {
+      const vw = window.innerWidth;
+      const w0 = pictureNow.current().width || vw;
+      return -Math.max(1, Math.log(w0 / seat(f, vw, window.innerHeight).hub) / APART);
+    };
+    const letGo = () => {
+      press = pinch = null;
+      delete el.dataset.hand;
+    };
+    /** Home, from anywhere: the lit window always leads there. */
     const back = () => {
-      if (phase === "load") { done(); return; }
-      if (to === "hub") return;
-      move("hub");
-      drag = hold = null;
-      delete el.dataset.pane;
-      sound.home(reduced ? FADE_MS / 1000 : IN_MS / 1000, reduced);
-      if (reduced) el.style.opacity = "0";
+      if (phase === "load" || phase === "far") { done(); return; }
+      if (phase === "in") return;
+      phase = "in";
+      since = performance.now();
+      from = q;
+      letGo();
+      lasts = IN_MS + Math.max(0, q) * FAR_MS;
+      // All the way in one go, if every picture of it is there.
+      if (reduced || (q > JOIN && !stills?.whole(q))) lasts = fading = FADE_MS;
+      sound.home(lasts / 1000, !!fading);
+      if (fading) {
+        el.style.transitionDuration = `${fading}ms`;
+        el.style.opacity = "0";
+      }
     };
     go.current = { back };
 
+    const first = () => stills?.way.home ?? 0;
+    const last = () => (stills ? stills.way.stills.length - 1 : 0);
+    const near = (at: number) => clamp(at, first(), last());
+    /** To a stop. Every new one is a step in the snow. */
+    const walkTo = (at: number) => {
+      const next = near(at);
+      aim = next;
+      if (next !== stop) sound.walk(next / last());
+      stop = next;
+    };
+    /** The hand let go: on to the next stop, or back to the last one. */
+    const settle = () => {
+      const by = (aim - stop) / STEP;
+      walkTo(stop + STEP * Math.sign(by) * Math.ceil(Math.abs(by) - MEANT));
+    };
+
     // ---------- THE HAND ----------
-    /** From the window to the glass, in hubs. */
-    const glassAt = (x: number, y: number) =>
-      look && ([(x - look.x) / look.hub, (y - look.y) / look.hub] as const);
-    const paneAt = (x: number, y: number) => {
-      const at = phase !== "load" && to === "outside" && glassAt(x, y);
-      return !!at && !!frame && onPane(frame, at[0], at[1]);
+    /** The lit pane, in CSS pixels, all the way round. */
+    const pane = () => {
+      if (!look || !frame) return null;
+      const { x, y, hub } = look;
+      if (q <= JOIN || !view || !stills) return frame.pane.map((p) => [x + p[0] * hub, y + p[1] * hub] as const);
+      return stills.pane(view)?.map((p) => [p[0] * window.innerWidth, p[1] * window.innerHeight] as const) ?? null;
+    };
+    const paneBox = () => {
+      const at = pane();
+      if (!at) return null;
+      const xs = at.map((p) => p[0]);
+      const ys = at.map((p) => p[1]);
+      return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
+    };
+    const onPane = (e: PointerEvent) => {
+      const b = (phase === "here" || phase === "out") && paneBox();
+      if (!b) return false;
+      const m = e.pointerType === "mouse" ? REACH.mouse : REACH.touch;
+      return e.clientX > b.l - m && e.clientX < b.r + m && e.clientY > b.t - m && e.clientY < b.b + m;
+    };
+    const point = (e: PointerEvent) => {
+      if (onPane(e)) el.dataset.hand = "go";
+      else if (stills && phase === "here") el.dataset.hand = "look";
+      else delete el.dataset.hand;
+    };
+    const apart = () => {
+      const [a, b] = [...fingers.values()];
+      return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
     };
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0 || to === "hub" || hold || drag) return;
-      if (paneAt(e.clientX, e.clientY)) {
-        hold = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp, moved: false };
-        const touch = e.pointerType !== "mouse";
-        hand.r = Math.max(HAND, (touch ? HAND_PX.touch : HAND_PX.mouse) / look!.hub);
-        // The breath of another place is not here.
-        const [gx, gy] = glassAt(e.clientX, e.clientY)!;
-        if (Math.hypot(gx - hand.x, gy - hand.y) > hand.r) clear = fog = 0;
-      } else if (e.pointerType !== "mouse") {
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: eye.tx, ty: eye.ty };
+      if (e.pointerType === "touch") {
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        if (fingers.size === 2) {
+          press = null;
+          pinch = { apart: apart(), from: aim };
+          return;
+        }
       }
+      if (e.button !== 0 || press || (phase !== "here" && phase !== "out")) return;
+      press = {
+        id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === "mouse", pane: onPane(e), way: null, tx: eye.tx,
+      };
     };
-    let leaning = false;
     const onMove = (e: PointerEvent) => {
-      if (hold) {
-        if (e.pointerId !== hold.id) return;
-        hold.x = e.clientX;
-        hold.y = e.clientY;
-        if (Math.hypot(hold.x - hold.x0, hold.y - hold.y0) > TAP_PX) hold.moved = true;
+      if (fingers.has(e.pointerId)) {
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pinch && fingers.size === 2) {
+          aim = near(clamp(pinch.from + Math.log(pinch.apart / apart()) / APART, stop - STEP, stop + STEP));
+          return;
+        }
+      }
+      if (!press) {
+        if (e.pointerType === "mouse") {
+          mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+          mouse.y = (e.clientY / window.innerHeight) * 2 - 1;
+          mouse.seen = true;
+          point(e);
+        }
         return;
       }
-      if (e.pointerType === "mouse") {
-        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-        mouse.y = (e.clientY / window.innerHeight) * 2 - 1;
-        mouse.seen = true;
-        if (paneAt(e.clientX, e.clientY)) el.dataset.pane = "1";
-        else delete el.dataset.pane;
+      if (e.pointerId !== press.id) return;
+      const dx = e.clientX - press.x;
+      const dy = e.clientY - press.y;
+      if (!press.way) {
+        if (Math.hypot(dx, dy) <= TAP_PX) return;
+        // Up and down is the way, to the side is a look around.
+        press.way = Math.abs(dy) > Math.abs(dx) && stills && phase === "here" ? "walk" : "look";
+        press.x = e.clientX;
+        press.y = e.clientY;
+        if (press.mouse) el.dataset.hand = "held";
         return;
       }
-      if (!drag || e.pointerId !== drag.id) return;
-      eye.tx = drag.tx + e.clientX - drag.x;
-      eye.ty = drag.ty + e.clientY - drag.y;
+      if (press.way === "walk") aim = near(stop + clamp(dy / PULL_PX, -1, 1) * STEP);
+      else eye.tx = press.tx + dx;
     };
     const onUp = (e: PointerEvent) => {
-      if (drag?.id === e.pointerId) drag = null;
-      if (hold?.id !== e.pointerId) return;
-      const knock = e.type === "pointerup" && !hold.moved && e.timeStamp - hold.at < TAP_MS;
-      hold = null;
-      if (knock) back();
+      fingers.delete(e.pointerId);
+      if (pinch) {
+        pinch = null;
+        settle();
+      }
+      if (press?.id !== e.pointerId) return;
+      const { way, pane: onIt, y } = press;
+      press = null;
+      if (way === "walk") settle();
+      else if (!way && e.type === "pointerup") {
+        // One touch, and one is home. On the snow, one step further from it.
+        if (onIt) { back(); return; }
+        if (stills && phase === "here" && y > window.innerHeight * GROUND) walkTo(stop + STEP);
+      }
+      if (e.pointerType === "mouse") point(e);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") back();
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step || !stills || phase !== "here") return;
+      e.preventDefault();
+      walkTo(stop + step * STEP);
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (!stills || phase !== "here" || press) return;
+      const px = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 6 : 1);
+      aim = near(clamp(aim + (px / WHEEL_PX) * STEP, stop - STEP, stop + STEP));
+      wheelAt = performance.now();
+    };
     // A finger that rests is not a request for a menu.
-    const onMenu = (e: Event) => { if (hold) e.preventDefault(); };
+    const onMenu = (e: Event) => { if (press && !press.mouse) e.preventDefault(); };
 
     el.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
@@ -228,28 +337,80 @@ export default function FloorSnow(props: SpaceProps) {
     window.addEventListener("pointercancel", onUp);
     window.addEventListener("keydown", onKey);
     el.addEventListener("contextmenu", onMenu);
+    el.addEventListener("wheel", onWheel, { passive: false });
     boxEl.addEventListener("click", back);
 
     // ---------- EVERY FRAME ----------
-    let last = performance.now();
+    let boxed = "";
+    let previous = performance.now();
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = Math.min((now - last) / 1000, 0.05);
-      last = now;
+      const dt = Math.min((now - previous) / 1000, 0.05);
+      previous = now;
       if (phase === "load" || !frame) return;
-
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      if (phase === "moving") {
-        const k = clamp((now - since) / (reduced ? FADE_MS : MOVE_MS[to]), 0, 1);
-        if (!reduced) far = farFrom + (FAR[to] - farFrom) * ease(k);
-        if (k === 1) phase = "here";
-        if (k === 1 && to === "hub" && reduced) { done(); return; }
+
+      // ---------- THE STILLS ----------
+      let inside: Box | undefined;
+      let perHub = 1;
+      if (stills) {
+        const wide = stills.first("wide");
+        perHub = (wide[1] - wide[0]) / frame.w;
+        const tall = stills.first("tall").map((v) => v / perHub);
+        const { hub } = seat(frame, vw, vh);
+        const shape = vw < vh * 0.85 && vw <= (tall[1] - tall[0]) * hub ? "tall" : "wide";
+        if (stills.shape !== shape) {
+          const turned = !!stills.shape;
+          stills.use(shape);
+          drawnFar = "";
+          // The phone was turned. The other pictures begin somewhere else.
+          if (turned) aim = stop = first() + STEP * Math.round((stop - first()) / STEP);
+        }
+        if (phase === "far") {
+          hubAt = hubNow(frame);
+          q = aim = stop = first() + STEP * Math.round(((last() - first()) * far) / STEP);
+        }
+        if (stills.prepare(Math.max(0, q))) drawnFar = "";
+        if (shape === "tall") inside = [tall[0], -tall[3], tall[1], -tall[2]];
       }
 
-      // The eye, never past the edge of what was rendered.
-      const s = seat(frame, vw, vh);
-      if (mouse.seen && !drag && !hold) {
+      // ---------- WHERE ONE STANDS ----------
+      if (phase === "out" || phase === "in") {
+        const k = clamp((now - since) / (reduced ? FADE_MS : phase === "in" ? lasts : OUT_MS), 0, 1);
+        if (fading) {
+          if (k === 1) { done(); return; }
+        } else {
+          const to = phase === "in" ? hubAt : 0;
+          if (!reduced) q = from + (to - from) * ease(k);
+          // The last picture is the hub's own, and has been drawn.
+          if (k === 1 && phase === "in") { if (settled) { done(); return; } settled = true; }
+          if (k === 1 && phase === "out") {
+            phase = "here";
+            aim = stop = first();
+          }
+        }
+      } else {
+        if (stills && !stop && first()) aim = stop = first();
+        if (wheelAt && now - wheelAt > WHEEL_REST_MS) {
+          wheelAt = 0;
+          settle();
+        }
+        // Never into a picture that is still on its way.
+        const [lo, hi] = stills?.open(q) ?? [0, 0];
+        const at = clamp(aim, Math.min(lo, q), Math.max(hi, q));
+        q += (at - q) * (reduced ? 1 : 1 - Math.exp(-dt * (press || pinch || wheelAt ? 12 : 3.4)));
+        if (Math.abs(at - q) < 1e-3) q = at;
+      }
+
+      // ---------- WHERE THE EYE LOOKS ----------
+      if (phase === "far" && drawnFar) {
+        phase = "here";
+        el.dataset.ready = "1";
+        sound.out(1.5, q / last(), true);
+      }
+      const s = seat(frame, vw, vh, q > 0 ? inside : undefined);
+      if (mouse.seen && !press) {
         eye.tx = mouse.x > 0 ? mouse.x * s.minX : -mouse.x * s.maxX;
         // Only the outer part of the window looks away, the middle stays put.
         const my = Math.sign(mouse.y) * smooth(0.25, 1, Math.abs(mouse.y));
@@ -257,62 +418,77 @@ export default function FloorSnow(props: SpaceProps) {
       }
       eye.tx = clamp(eye.tx, s.minX, s.maxX);
       eye.ty = clamp(eye.ty, s.minY, s.maxY);
-      const follow = 1 - Math.exp(-dt * (drag ? 22 : reduced ? 30 : 2.6));
+      const follow = 1 - Math.exp(-dt * (press?.way === "look" ? 22 : reduced ? 30 : 2.6));
       eye.x += (eye.tx - eye.x) * follow;
       eye.y += (eye.ty - eye.y) * follow;
 
+      // ---------- THE FIRST PICTURE, WITH THE HUB IN IT ----------
+      const outside = clamp(1 - q / hubAt, 0, 1);
       const r = pictureNow.current();
       const w0 = r.width || s.hub;
-      const hub = w0 * Math.pow(s.hub / w0, far);
-      const k = Math.abs(s.hub - w0) < 1 ? far : (hub - w0) / (s.hub - w0);
+      const hub = w0 * Math.pow(s.hub / w0, outside);
+      const k = Math.abs(s.hub - w0) < 1 ? outside : (hub - w0) / (s.hub - w0);
       const x0 = r.left + r.width / 2;
       const y0 = r.top + r.height / 2;
+      const on = q > 0 && !!stills;
+      const less = on ? Math.exp(-Math.min(q, JOIN) * APART) : 1;
       look = {
-        x: x0 + (s.x + eye.x - x0) * k,
-        y: y0 + (s.y + eye.y - y0) * k,
-        hub,
-        reveal: Math.pow(clamp(far * 1.4, 0, 1), 0.6),
-        empty: smooth(EMPTY_FROM, EMPTY_AT, far),
-        hand,
-        clear: smooth(0, 1, clear),
-        fog: smooth(0, 1, fog),
+        x: (x0 + (s.x + eye.x - x0) * k - vw / 2) * less + vw / 2,
+        y: (y0 + (s.y + eye.y - y0) * k - vh / 2) * less + vh / 2,
+        hub: hub * less,
+        reveal: Math.pow(clamp(outside * 1.4, 0, 1), 0.6),
+        empty: smooth(EMPTY_FROM, EMPTY_AT, outside),
       };
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      // The hand, which may slide off the pane. It stays on its last place then.
-      const at = hold && glassAt(hold.x, hold.y);
-      if (at && onPane(frame, at[0], at[1])) [hand.x, hand.y] = at;
-      clear = clamp(clear + (hold ? dt / CLEAR_S : -dt / COVER_S), 0, 1);
-      fog = clamp(fog + (hold ? dt / FOG_S : -dt / FOG_GONE_S), 0, 1);
-      // Not for a knock: that one is on its way back in.
-      const lean = !!hold && (hold.moved || now - hold.at > TAP_MS);
-      if (lean !== leaning && to === "outside") sound.lean(lean);
-      leaning = lean;
+      // ---------- AND THE ONES FURTHER BACK ----------
+      if (on && stills) {
+        // The same part of every still as the window shows of the first one.
+        const [l, rr, b, t] = stills.first();
+        const part = [
+          ((-(s.x + eye.x) / s.hub) * perHub - l) / (rr - l),
+          (((vw - s.x - eye.x) / s.hub) * perHub - l) / (rr - l),
+          ((-(vh - s.y - eye.y) / s.hub) * perHub - b) / (t - b),
+          (((s.y + eye.y) / s.hub) * perHub - b) / (t - b),
+        ];
+        const v = stills.view(q);
+        const [wl, wr, wb, wt] = v.win;
+        const win: Rect = [
+          wl + part[0] * (wr - wl), wl + part[1] * (wr - wl), wb + part[2] * (wt - wb), wb + part[3] * (wt - wb),
+        ];
+        view = { ...v, win };
+        const key = [q, ...win, vw, vh, dpr].map((n) => n.toFixed(5)).join();
+        if (key !== drawnFar && stills.draw(q, view, vw, vh, dpr)) drawnFar = key;
+        fieldCv.style.opacity = drawnFar ? clamp(q / JOIN, 0, 1).toFixed(3) : "0";
+      } else if (fieldCv.style.opacity !== "0") fieldCv.style.opacity = "0";
 
       // Nothing moves out there, so most of the time there is nothing to do.
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const key = [
-        look.x, look.y, look.hub, look.reveal, look.empty, look.clear, look.fog, hand.x, hand.y, hand.r, vw, vh, dpr,
-      ].map((v) => v.toFixed(3)).join();
-      if (key !== drawn) {
+      const covered = on && q >= JOIN && !!drawnFar;
+      const key = [look.x, look.y, look.hub, look.reveal, look.empty, vw, vh, dpr].map((v) => v.toFixed(3)).join();
+      if (key !== drawn && !covered) {
         if (gl) gl.draw(look, frame, vw, vh, dpr);
         if (gl || drawPlain(flat.current, look, frame)) drawn = key;
-        boxEl.style.transform = `translate(${(look.x - hub / 2).toFixed(1)}px, ${(look.y - (HUB_RATIO / 2) * hub).toFixed(1)}px)`;
-        boxEl.style.width = `${hub.toFixed(1)}px`;
-        boxEl.style.height = `${(HUB_RATIO * hub).toFixed(1)}px`;
       }
-      // The last picture is the hub's own, and has been drawn.
-      if (phase === "here" && to === "hub") done();
+      const b = paneBox();
+      const where = (b ? [b.l, b.t, b.r - b.l, b.b - b.t] : [0, 0, 0, 0]).map((v) => `${v.toFixed(1)}px`);
+      if (where.join() !== boxed) {
+        boxed = where.join();
+        boxEl.style.transform = `translate(${where[0]}, ${where[1]})`;
+        boxEl.style.width = where[2];
+        boxEl.style.height = where[3];
+      }
     };
     raf = requestAnimationFrame(tick);
 
     const onVisible = () => {
       cancelAnimationFrame(raf);
-      last = performance.now();
+      previous = performance.now();
       if (!document.hidden && !gone) raf = requestAnimationFrame(tick);
     };
     document.addEventListener("visibilitychange", onVisible);
     const onLost = (e: Event) => { e.preventDefault(); done(); };
     cv.addEventListener("webglcontextlost", onLost);
+    fieldCv.addEventListener("webglcontextlost", onLost);
 
     return () => {
       gone = true;
@@ -322,22 +498,26 @@ export default function FloorSnow(props: SpaceProps) {
       abort.abort();
       sound.stop();
       gl?.dispose();
+      stills?.dispose();
       document.removeEventListener("visibilitychange", onVisible);
       cv.removeEventListener("webglcontextlost", onLost);
+      fieldCv.removeEventListener("webglcontextlost", onLost);
       el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("keydown", onKey);
       el.removeEventListener("contextmenu", onMenu);
+      el.removeEventListener("wheel", onWheel);
       boxEl.removeEventListener("click", back);
     };
     // One visit, one run. `audio`, `direct` and `reduced` do not change in it.
-  }, [audio, direct, reduced]);
+  }, [audio, direct, reduced, far]);
 
   return (
     <div ref={root} className={styles.snow}>
       <canvas ref={canvas} aria-hidden className={styles.canvas} style={plain ? { display: "none" } : undefined} />
+      <canvas ref={field} aria-hidden className={styles.canvas} style={{ opacity: 0 }} />
       {plain && (
         <div ref={flat} aria-hidden className={styles.flat}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -358,7 +538,7 @@ export default function FloorSnow(props: SpaceProps) {
 }
 
 /** A box of the hub picture, as percentages of the wide one. */
-function place(f: Frame, [l, t, r, b]: readonly [number, number, number, number]): CSSProperties {
+function place(f: Frame, [l, t, r, b]: Box): CSSProperties {
   const pct = (n: number) => `${(n * 100).toFixed(4)}%`;
   return {
     left: pct((f.left - 0.5 + l / PICTURE_W) / f.w),
@@ -376,9 +556,5 @@ function drawPlain(el: HTMLDivElement | null, look: Look, f: Frame) {
   el.style.transform = `translate(${look.x - f.left * look.hub}px, ${look.y - f.up * look.hub}px)`;
   el.style.setProperty("--reveal", String(look.reveal));
   el.style.setProperty("--empty", String(look.empty));
-  el.style.setProperty("--clear", String(look.clear));
-  el.style.setProperty("--hx", `${(look.hand.x + f.left) * look.hub}px`);
-  el.style.setProperty("--hy", `${(look.hand.y + f.up) * look.hub}px`);
-  el.style.setProperty("--hr", `${look.hand.r * look.hub}px`);
   return true;
 }

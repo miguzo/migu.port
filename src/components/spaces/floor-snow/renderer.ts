@@ -15,12 +15,6 @@ export type Look = {
   reveal: number;
   /** 0: the television as it is in the hub. 1: nobody is on it. */
   empty: number;
-  /** A hand on the pane, in hubs from the centre of the picture. */
-  hand: { x: number; y: number; r: number };
-  /** 0 to 1: how far the light on the pane has gone from under it. */
-  clear: number;
-  /** 0 to 1: the breath that stays where it was. */
-  fog: number;
 };
 
 const f = (n: number) => n.toFixed(6);
@@ -34,18 +28,13 @@ precision highp float;
 uniform sampler2D uHub,uSnow,uGlass,uEmpty;
 uniform vec2 uRes; uniform vec3 uView;
 uniform vec4 uFrame; // width, height, left, up
-uniform float uDpr,uReveal,uGone,uClear,uFog;
-uniform vec3 uHand;
+uniform float uDpr,uReveal,uGone;
 out vec4 o;
 const vec3 PAGE=vec3(0.00972,0.00972,0.01096);
 const float RATIO=${f(HUB_RATIO)};
 const vec2 AT=vec2(${f(L / PICTURE_W)},${f(T / PICTURE_H)}),SIZE=vec2(${f((R - L) / PICTURE_W)},${f((B - T) / PICTURE_H)});
 vec3 enc(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055,step(.0031308,c)); }
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-float n(vec2 p){
-  vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);
-}
 void main(){
   vec2 px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr;
   vec2 p=(px-uView.xy)/uView.z;
@@ -61,16 +50,7 @@ void main(){
   vec2 rim=smoothstep(vec2(0.),vec2(.08,.02),min(q,1.-q));
   hub=mix(hub,textureGrad(uEmpty,clamp(q,0.,1.),hx/SIZE,hy/SIZE).rgb,rim.x*rim.y*uGone);
   vec3 c=mix(textureGrad(uSnow,uv,gx,gy).rgb,hub,inside);
-  // Under a hand there is nothing for the pane to give back.
-  vec2 near=(p-uHand.xy)/uHand.z;
-  float under=uClear*(1.-smoothstep(.55,1.45,length(near)));
-  c+=textureGrad(uGlass,uv,gx,gy).rgb*uReveal*(1.-under);
-  if(uFog>0.){
-    // Thin, uneven, and gone from its rim first.
-    float grain=.6*n(near*2.6+3.)+.4*n(near*7.+9.);
-    float fog=1.-smoothstep(.1+.25*uFog,.7+.6*uFog,length(near*vec2(1.12,.92))+.5*(.6-grain));
-    c=mix(c,vec3(.36,.385,.40),.34*fog*uFog*(.65+.35*grain)*(1.-.75*under));
-  }
+  c+=textureGrad(uGlass,uv,gx,gy).rgb*uReveal;
   // The day arrives from the picture outwards. What touches it is there first.
   vec2 far=max(max(uFrame.zw,uFrame.xy-uFrame.zw)-vec2(.5,.5*RATIO),vec2(.01));
   float away=length(max(vec2(abs(p.x)-.5,abs(p.y)-.5*RATIO),0.))/length(far);
@@ -167,9 +147,6 @@ export class SnowRenderer {
     gl.uniform4f(this.u("uFrame"), frame.w, frame.h, frame.left, frame.up);
     gl.uniform1f(this.u("uReveal"), look.reveal);
     gl.uniform1f(this.u("uGone"), this.have.has("empty") ? look.empty : 0);
-    gl.uniform3f(this.u("uHand"), look.hand.x, look.hand.y, look.hand.r);
-    gl.uniform1f(this.u("uClear"), look.clear);
-    gl.uniform1f(this.u("uFog"), look.fog);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

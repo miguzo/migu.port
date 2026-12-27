@@ -7,6 +7,8 @@ import type { HubSound } from "./useHubAudio";
 /** Spaces animate out of the hub picture first, so it stays alive that long. */
 const COVERED_AFTER_MS = 1500;
 
+/** From one space into another, the first stays this long under the second. */
+const PASS_MS = 1500;
 /** A space that never says it has left is taken away. */
 const LEAVE_LIMIT_MS = 8000;
 
@@ -15,8 +17,10 @@ type Open = {
   id: SpaceId;
   Space: ComponentType<SpaceProps>;
   audio: HubAudio;
-  close: () => void;
+  close: (handOver?: boolean) => void;
   direct: boolean;
+  /** Where it begins, for a visitor who comes from another space. */
+  far?: number;
 };
 
 /** The pointer still down on the opening, for a space entered by holding. */
@@ -69,6 +73,8 @@ function hubIsBehind(pushed: boolean) {
  */
 export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSound }) {
   const [open, setOpen] = useState<Open | null>(null);
+  /** The space one has just walked out of, still under the new one. */
+  const [behind, setBehind] = useState<Open | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [held, setHeld] = useState(false);
   const [covered, setCovered] = useState(false);
@@ -85,10 +91,10 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
   const count = useRef(0);
   const { openRoom } = sound;
 
-  const show = useCallback((id: SpaceId, Space: ComponentType<SpaceProps>, direct: boolean) => {
+  const show = useCallback((id: SpaceId, Space: ComponentType<SpaceProps>, direct: boolean, far?: number) => {
     const room = openRoom();
     if (!room) return false;
-    const next: Open = { key: ++count.current, id, Space, direct, audio: room.audio, close: room.close };
+    const next: Open = { key: ++count.current, id, Space, direct, far, audio: room.audio, close: room.close };
     current.current = next;
     isLeaving.current = false;
     setLeaving(false);
@@ -144,6 +150,26 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
     }
   }, [show]);
 
+  /** Out of one space and into another. The address follows, back is the hub. */
+  const pass = useCallback(async (key: number, id: SpaceId, far: number) => {
+    const was = current.current;
+    if (!was || was.key !== key || isLeaving.current) return;
+    try {
+      const Space = await loadSpace(id);
+      if (closed.current || current.current !== was || isLeaving.current) return;
+      setBehind(was);
+      if (!show(id, Space, false, far)) return;
+      window.history.replaceState(null, "", `${window.location.pathname}?in=${id}`);
+      setTimeout(() => {
+        was.close(true);
+        setBehind((it) => (it === was ? null : it));
+      }, PASS_MS);
+    } catch {
+      // It cannot be reached. The way home is the hub.
+      if (current.current === was) finishNow.current(key);
+    }
+  }, [show]);
+
   /** The space is gone: put the hub, its sound and the history back. */
   const finish = useCallback((key: number) => {
     const was = current.current;
@@ -178,6 +204,9 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
     }
     pushed.current = false;
   }, []);
+
+  const finishNow = useRef(finish);
+  useEffect(() => { finishNow.current = finish; });
 
   // ---------- THE ADDRESS ----------
   useEffect(() => {
@@ -242,7 +271,7 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
   /** Once the hub has started fading to another page, nothing opens. */
   const block = useCallback((on: boolean) => { closed.current = on; }, []);
 
-  return { open, leaving, held, covered, arriving: arriving?.cold ?? false, enter, finish, block };
+  return { open, behind, leaving, held, covered, arriving: arriving?.cold ?? false, enter, pass, finish, block };
 }
 
 export type OpenSpace = Open;

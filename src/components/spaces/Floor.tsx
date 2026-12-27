@@ -224,6 +224,7 @@ export default function Floor(props: SpaceProps) {
       setTimeout(() => { looked = false; }, 60);
     };
     const onBox = () => { if (!looked && phase !== "load") back(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
     const onBoxEnter = (e: PointerEvent) => { if (e.pointerType === "mouse") hoverBox = true; };
     const onBoxLeave = () => { hoverBox = false; };
 
@@ -235,6 +236,7 @@ export default function Floor(props: SpaceProps) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", onKey);
     boxEl.addEventListener("click", onBox);
     boxEl.addEventListener("pointerenter", onBoxEnter);
     boxEl.addEventListener("pointerleave", onBoxLeave);
@@ -366,6 +368,7 @@ export default function Floor(props: SpaceProps) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", onKey);
       boxEl.removeEventListener("click", onBox);
       boxEl.removeEventListener("pointerenter", onBoxEnter);
       boxEl.removeEventListener("pointerleave", onBoxLeave);
