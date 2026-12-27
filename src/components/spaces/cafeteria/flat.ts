@@ -7,7 +7,7 @@ import { FLAP, PICTURE_H, PICTURE_W } from "@/components/hub/geometry";
 import { TEAR, type Point } from "./hole";
 import { sheet } from "./pictures";
 import { EDGE, ROUND, SLIT } from "./plan";
-import { behind, type Look } from "./renderer";
+import { behind, type Look, type Slot } from "./renderer";
 
 const STRIP = 6;
 const bend = (v: number) => Math.max(0, v) ** (1 / 2.2);
@@ -50,6 +50,8 @@ export class FlatRenderer {
   private view: CanvasImageSource | null = null;
   private moving: HTMLVideoElement | null = null;
   private round: HTMLCanvasElement | null = null;
+  private lit: HTMLCanvasElement | null = null;
+  private dark: HTMLCanvasElement | null = null;
   private slit: HTMLImageElement | null = null;
   private wall: HTMLImageElement | null = null;
   private frame: Point[] = [];
@@ -61,9 +63,11 @@ export class FlatRenderer {
     this.ctx = ctx;
   }
 
-  picture(unit: "uView" | "uRound" | "uSlit", image: HTMLImageElement) {
+  picture(unit: Slot, image: HTMLImageElement) {
     if (unit === "uView") this.view = image;
     else if (unit === "uSlit") this.slit = image;
+    else if (unit === "uPane") this.lit = unroll(image);
+    else if (unit === "uDark") this.dark = unroll(image);
     else this.round = unroll(image);
   }
   film(video: HTMLVideoElement) { this.moving = video; }
@@ -138,6 +142,12 @@ export class FlatRenderer {
       const w = SLIT.w * way.k;
       const h = SLIT.h * way.k;
       ctx.drawImage(this.slit, way.x - w / 2, way.y - h / 2, w, h);
+      if (look.off) {
+        ctx.globalAlpha = 0.93;
+        ctx.fillStyle = "#020303";
+        ctx.fillRect(way.x - w / 2, way.y - h / 2, w, h);
+        ctx.globalAlpha = 1;
+      }
     }
     // Each lies over the one before, so that together they stay opaque.
     let under = 1 - look.seen;
@@ -153,16 +163,34 @@ export class FlatRenderer {
       );
     if (over(blend[0]) && this.view) flat(this.view);
     if (over(blend[1]) && this.moving) flat(this.moving);
-    if (!over(blend[2]) || !this.round) return;
-    const { width: w, height: h } = this.round;
-    const top = way.y + Math.tan(look.pitch) * k;
+    if (!over(blend[2])) return;
+    const { pane, lamps, eyes } = look;
+    const whole = ctx.globalAlpha;
+    if (pane.at < 1) this.around(this.round, look, look, width);
+    if (pane.at <= 0) return;
+    // The lamps lie over the dark, and the dark over nothing at all.
+    ctx.globalAlpha = whole * pane.at;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, ctx.canvas.height);
+    ctx.globalAlpha = whole * pane.at * eyes ** 1.6;
+    if (lamps < 1 && eyes > 0) this.around(this.dark, look, pane, width);
+    ctx.globalAlpha = whole * pane.at * Math.sqrt(lamps);
+    if (lamps > 0) this.around(this.lit, look, pane, width);
+  }
+
+  private around(round: HTMLCanvasElement | null, look: Look, turn: { yaw: number; pitch: number }, width: number) {
+    if (!round) return;
+    const { ctx } = this;
+    const { way, focal: k } = look;
+    const { width: w, height: h } = round;
+    const top = way.y + Math.tan(turn.pitch) * k;
     for (let x = 0; x < width; x += STRIP) {
       const at = (v: number) => Math.atan((v - way.x) / k);
-      const from = (0.5 + (0.5 * (at(x) + look.yaw)) / ROUND.yaw) * w;
+      const from = (0.5 + (0.5 * (at(x) + turn.yaw)) / ROUND.yaw) * w;
       const wide = (0.5 * (at(x + STRIP) - at(x)) * w) / ROUND.yaw;
       if (from < 0 || from + wide > w) continue;
       const tall = (k * Math.tan(ROUND.pitch)) / Math.cos(at(x + STRIP / 2));
-      ctx.drawImage(this.round, from, 0, wide, h, x, top - tall, STRIP + 0.5, 2 * tall);
+      ctx.drawImage(round, from, 0, wide, h, x, top - tall, STRIP + 0.5, 2 * tall);
     }
   }
 
@@ -218,6 +246,6 @@ export class FlatRenderer {
   }
 
   dispose() {
-    this.view = this.moving = this.round = null;
+    this.view = this.moving = this.round = this.lit = this.dark = null;
   }
 }

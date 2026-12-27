@@ -1,6 +1,9 @@
 import type { HubAudio } from "../types";
 
 const DIR = "/sounds/spaces/cafeteria/";
+/** With the light the piece comes back, this long after the touch, and slowly. */
+const BACK_S = 3.75;
+const RISE_TAU = 1.6;
 
 /**
  * One piece, once, and nothing else in the room. It is streamed: decoded, six
@@ -11,6 +14,8 @@ export class CafeteriaSound {
   private gain: GainNode;
   private wanted = false;
   private over = false;
+  private dark = false;
+  private again = 0;
   private lock: WakeLockSentinel | null = null;
 
   constructor(private audio: HubAudio) {
@@ -53,7 +58,7 @@ export class CafeteriaSound {
 
   private play = () => {
     const { track } = this;
-    if (!this.wanted || this.over || !track.paused || track.ended || track.error) return;
+    if (!this.wanted || this.over || this.dark || this.again || !track.paused || track.ended || track.error) return;
     if (this.audio.ctx.state !== "running") return;
     track.play().catch(() => { /* asked again at the next gesture */ });
   };
@@ -86,6 +91,37 @@ export class CafeteriaSound {
     this.play();
   }
 
+  /** It stops with the light, and goes on from there when the light is back. */
+  light(on: boolean) {
+    const { ctx } = this.audio;
+    window.clearTimeout(this.again);
+    this.again = 0;
+    this.dark = !on;
+    this.gain.gain.cancelScheduledValues(ctx.currentTime);
+    if (!on) {
+      // Short enough to be a stop, long enough not to click.
+      this.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.004);
+      this.again = window.setTimeout(() => {
+        this.again = 0;
+        this.track.pause();
+        this.letSleep();
+      }, 40);
+      return;
+    }
+    this.track.pause();
+    this.gain.gain.setValueAtTime(0, ctx.currentTime);
+    this.again = window.setTimeout(() => {
+      this.again = 0;
+      this.gain.gain.setTargetAtTime(1, ctx.currentTime, RISE_TAU);
+      this.play();
+    }, BACK_S * 1000);
+  }
+
+  /** 1 while it plays. */
+  level() {
+    return this.track.paused || this.track.ended ? 0 : 1;
+  }
+
   /** Out again. The last sound is the strip falling back on the wall. */
   leave(seconds: number, quiet: boolean) {
     const { ctx } = this.audio;
@@ -97,6 +133,7 @@ export class CafeteriaSound {
 
   stop() {
     this.over = true;
+    window.clearTimeout(this.again);
     this.letSleep();
     this.audio.ctx.removeEventListener("statechange", this.play);
     window.removeEventListener("pointerup", this.play);

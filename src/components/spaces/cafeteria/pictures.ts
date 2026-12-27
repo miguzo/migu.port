@@ -1,7 +1,10 @@
 /** The pictures of the room, and which of its variants this visit gets. */
 import { EYES, SIGN, type Eyes, type Frame, type V3 } from "./plan";
+import type { Stops } from "./stop";
 
 const ART = "/next/image/spaces/cafeteria/";
+/** The way from the table to the last window. */
+export const WALK = `${ART}walk/`;
 const KEY = "cafeteria";
 
 export function sheet(w: number, h: number) {
@@ -12,7 +15,14 @@ export function sheet(w: number, h: number) {
 }
 
 /** Written by the script that packs the pictures. */
-type Listed = { variants: number[]; eyes: Eyes; exit: V3; slit: number };
+type Listed = {
+  variants: number[];
+  eyes: Eyes;
+  exit: V3;
+  slit: number;
+  /** Without it one stays at the table. */
+  stops?: Stops;
+};
 export type Room = Omit<Listed, "variants"> & { variant: number };
 const PLAIN: Listed = { variants: [0], eyes: EYES, exit: SIGN, slit: 0.36 };
 export const UNSEEN: Room = { variant: 0, eyes: EYES, exit: SIGN, slit: PLAIN.slit };
@@ -34,8 +44,8 @@ export async function findRoom(): Promise<Room> {
     const res = await fetch(`${ART}room.json`);
     if (res.ok) listed = { ...PLAIN, ...((await res.json()) as Partial<Listed>) };
   } catch { /* the first one, then */ }
-  const { variants, eyes, exit, slit } = listed;
-  return { variant: choose(variants), eyes, exit, slit };
+  const { variants, eyes, exit, slit, stops } = listed;
+  return { variant: choose(variants), eyes, exit, slit, stops };
 }
 
 function image(name: string) {
@@ -50,6 +60,9 @@ export const loadSlit = () => image("slit");
 export const loadView = (v: number, f: Frame) => image(`${v}-view${f.suffix}`);
 /** From the table, all around. */
 export const loadRound = (v: number, f: Frame) => image(`${v}-round${f.suffix}`);
+
+/** From the last window, all around, with the lamps and without. */
+export const loadPane = (v: number, f: Frame, dark: boolean) => image(`${v}-pane${dark ? "-dark" : ""}${f.suffix}`);
 
 export type Film = { video: HTMLVideoElement; drop: () => void };
 

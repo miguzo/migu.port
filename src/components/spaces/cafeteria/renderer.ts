@@ -16,6 +16,13 @@ export type Look = {
   up: { x: number; y: number };
   yaw: number;
   pitch: number;
+  /** The other place one can look around from. `at` 1: one is there. */
+  pane: { at: number; yaw: number; pitch: number };
+  /** The light of the room, 0 to 1, and how far the eyes are used to the dark. */
+  lamps: number;
+  eyes: number;
+  /** The room behind the strip is dark. */
+  off: boolean;
   /** From the hole, on the way, from the table. They add up to 1. */
   blend: readonly [number, number, number];
   /** 0: only the slice that the hub shows. */
@@ -34,9 +41,13 @@ export type Look = {
 };
 
 /** The light of the room on the back of the paper. */
-export const behind = ({ glare, lids }: Look) => [0.952, 1.005, 0.98].map((v) => v * (1 + 0.4 * glare) * lids);
+export const behind = ({ glare, lids, lamps }: Look) =>
+  [0.952, 1.005, 0.98].map((v) => v * (1 + 0.4 * glare) * lids * (0.05 + 0.95 * lamps));
 
-const UNITS = ["uView", "uFilm", "uRound", "uSlit", "uHub", "uStrip", "uNoise", "uTear", "uFrame"] as const;
+const UNITS = [
+  "uView", "uFilm", "uRound", "uSlit", "uHub", "uStrip", "uNoise", "uTear", "uFrame", "uPane", "uDark",
+] as const;
+export type Slot = "uView" | "uRound" | "uSlit" | "uPane" | "uDark";
 type Unit = (typeof UNITS)[number];
 
 export class CafeteriaRenderer {
@@ -124,7 +135,7 @@ export class CafeteriaRenderer {
     this.clamp(gl.LINEAR_MIPMAP_LINEAR);
   }
 
-  picture(unit: "uView" | "uRound" | "uSlit", image: HTMLImageElement) {
+  picture(unit: Slot, image: HTMLImageElement) {
     const limit = this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number;
     if (image.naturalWidth <= limit) {
       this.colour(unit, image);
@@ -189,6 +200,11 @@ export class CafeteriaRenderer {
     one("uFocal", look.focal);
     two("uUp", look.up.x, look.up.y);
     two("uTurn", look.yaw, look.pitch);
+    one("uAt", look.pane.at);
+    two("uTurnAt", look.pane.yaw, look.pane.pitch);
+    one("uLamps", look.lamps);
+    one("uEyes", look.eyes);
+    one("uOff", look.off ? 1 : 0);
     one("uGlare", look.glare);
     one("uLids", look.lids);
     const [r, g, b] = behind(look);

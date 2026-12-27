@@ -12,6 +12,7 @@ export const FRAG = `#version 300 es
 precision highp float;
 precision highp int;
 uniform sampler2D uView,uFilm,uRound,uSlit;
+uniform sampler2D uPane,uDark; // at the last window, with the lamps and without
 uniform sampler2D uHub,uStrip,uNoise;
 uniform highp sampler2D uTear,uFrame;
 uniform vec2 uRes; uniform float uDpr;
@@ -26,6 +27,10 @@ uniform float uSeen;     // 0: only the slit, as in the hub
 uniform vec2 uCover;     // tangents that the flat pictures cover
 uniform float uFocal; uniform vec2 uUp,uTurn;
 uniform float uGlare,uLids;
+uniform float uAt;       // 0: at the table, 1: at the last window
+uniform vec2 uTurnAt;    // where one looks from there
+uniform float uLamps,uEyes; // the light, and how far the eyes are used to the dark
+uniform float uOff;      // 1: the lamps are off, also behind the strip
 uniform vec3 uBehind;    // light of the room on the back of the paper
 uniform vec3 uPress;     // where the paper is touched, and how much
 uniform float uHubLod;
@@ -53,11 +58,26 @@ vec3 glare(vec3 c){
 }
 
 // Around the eye and up, in radians.
-vec2 angles(vec2 px){
+vec2 angles(vec2 px,vec2 turn){
   vec2 t=(px-uHole)/uFocal; t.y=-t.y;
-  float s=sin(uTurn.y),c=cos(uTurn.y);
+  float s=sin(turn.y),c=cos(turn.y);
   vec3 d=vec3(t.x,s+t.y*c,c-t.y*s);
-  return vec2(atan(d.x,d.z)+uTurn.x,atan(d.y,length(d.xz)));
+  return vec2(atan(d.x,d.z)+turn.x,atan(d.y,length(d.xz)));
+}
+
+vec2 onRound(vec2 px,vec2 turn){ return .5+.5*angles(px,turn)/HALF*vec2(1.,-1.); }
+
+// Out of the light one sees nothing. Then what is bright comes first: the lit
+// window, the sky, the snow, and the walls of the room last of all.
+vec3 pane(vec2 px){
+  vec2 u=onRound(px,uTurnAt);
+  vec3 c=texture(uPane,u).rgb*uLamps;
+  if(uEyes>0.&&uLamps<1.){
+    vec3 d=texture(uDark,u).rgb;
+    float l=max(d.r,max(d.g,d.b));
+    c+=d*pow(uEyes,1.+5.*(1.-smoothstep(0.,.45,l)))*(1.-uLamps);
+  }
+  return c;
 }
 
 vec3 room(vec2 px,vec2 P){
@@ -69,11 +89,20 @@ vec3 room(vec2 px,vec2 P){
       if(uBlend.x>0.) c+=uBlend.x*texture(uView,u).rgb;
       if(uBlend.y>0.) c+=uBlend.y*dec(texture(uFilm,u).rgb);
     }
-    if(uBlend.z>0.) c+=uBlend.z*texture(uRound,.5+.5*angles(px)/HALF*vec2(1.,-1.)).rgb;
+    if(uBlend.z>0.){
+      vec3 r=vec3(0.);
+      if(uAt<1.) r+=(1.-uAt)*texture(uRound,onRound(px,uTurn)).rgb;
+      if(uAt>0.) r+=uAt*pane(px);
+      c+=uBlend.z*r;
+    }
     c=glare(c);
   }
   // This one already has its glare. The tear is never larger than it.
-  if(uSeen<1.) c=mix(texture(uSlit,.5+.5*P/SLIT).rgb,c,uSeen);
+  if(uSeen<1.){
+    vec3 s=texture(uSlit,.5+.5*P/SLIT).rgb;
+    if(uOff>0.){ vec3 e=enc(s); s=mix(s,dec(e*e*vec3(.10,.12,.14)+vec3(.010,.012,.014)),uOff); } // as the hub does
+    c=mix(s,c,uSeen);
+  }
   return c;
 }
 
@@ -111,7 +140,7 @@ void main(){
 
   if(uSides>0.){
     // The wall one came through. It stands still, and one turns towards it.
-    vec2 a=angles(px)*vec2(1.,-1.); float s=sign(a.x);
+    vec2 a=angles(px,uTurn)*vec2(1.,-1.); float s=sign(a.x);
     vec2 q=vec2(a.x*uFocal,a.y*uFocal);
     float e=46.*(texture(uNoise,vec2(.2+.3*s,q.y/900.)).g-.5)+34.*(texture(uNoise,vec2(.7+.2*s,q.y/260.)).r-.5);
     float side=(abs(a.x)-${f(EDGE)})*uFocal+e;

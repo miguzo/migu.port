@@ -6,6 +6,8 @@ const TUBES = 0.3;
 const MACHINES = 0.2;
 const ROOM = 0.16;
 const WINDOW = 0.11;
+/** The same wind, with no glass in front of it. As loud as the field is. */
+const OUTSIDE = 0.45;
 
 /** What the room keeps of itself while the piece plays. */
 const UNDER_TRACK = 0.4;
@@ -42,6 +44,7 @@ export class RoomSound {
   private motor: AudioParam | null = null;
   private echo: ConvolverNode;
   private act: GainNode;
+  private air: GainNode;
   private on = true;
   private first = 0;
   private tick = 0;
@@ -55,7 +58,7 @@ export class RoomSound {
     this.tubes = this.gain(TUBES, this.all);
     this.machines = this.gain(MACHINES, this.all);
     this.window = this.gain(0, this.all);
-    const room = this.gain(ROOM, this.all);
+    this.air = this.gain(ROOM, this.all);
 
     this.echo = ctx.createConvolver();
     this.echo.normalize = false;
@@ -67,7 +70,7 @@ export class RoomSound {
       this.motor = source.playbackRate;
       if (!this.on) this.motor.value = 0.35;
     });
-    this.player.loop("room", room);
+    this.player.loop("room", this.air);
     this.player.loop("window", this.window);
     this.player.load("echo").then((buffer) => { this.echo.buffer = buffer; }).catch(() => {});
     ["plate", "machines-off", "starters", "ticks", "steps"].forEach((name) => {
@@ -175,6 +178,13 @@ export class RoomSound {
       });
       this.cool(n + 1);
     }, COOLING[n] * 1000 * (0.9 + Math.random() * 0.2));
+  }
+
+  /** Through the glass and into the wind. */
+  outside(seconds: number) {
+    window.clearTimeout(this.tick);
+    glide(this.window.gain, this.audio.ctx, OUTSIDE, seconds / 3);
+    glide(this.air.gain, this.audio.ctx, 0, seconds / 3);
   }
 
   leave(seconds: number) {

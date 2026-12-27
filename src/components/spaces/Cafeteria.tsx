@@ -3,14 +3,19 @@ import { useEffect, useRef } from "react";
 import type { SpaceProps } from "./types";
 import { FlatRenderer } from "./cafeteria/flat";
 import { approach, frameOutline, TEAR, type Point } from "./cafeteria/hole";
-import { findRoom, loadFilm, loadRound, loadSlit, loadView, sheet, UNSEEN, type Film, type Room } from "./cafeteria/pictures";
 import {
-  around, DOORWAY, EDGE, eyeAt, focal, frameFor, limits, onWindow, SLIT, smooth, spare, type Frame, type V3,
+  findRoom, loadFilm, loadPane, loadRound, loadSlit, loadView, sheet, UNSEEN, WALK, type Film, type Room,
+} from "./cafeteria/pictures";
+import {
+  around, DOORWAY, EDGE, eyeAt, focal, frameFor, limits, onWindow, SLIT, smooth, spare, TALL, type Frame, type V3,
 } from "./cafeteria/plan";
 import { CafeteriaRenderer, type Look } from "./cafeteria/renderer";
+import { RoomSound } from "./cafeteria/room";
 import { CafeteriaSound } from "./cafeteria/sound";
+import { around as paneLimits, eyesAt, LEVELS, towards as farPoint } from "./cafeteria/stop";
+import { loadWalk, Stills } from "./stills";
 import { PICTURE_H, PICTURE_W } from "@/components/hub/geometry";
-import { leaveOnWall } from "@/components/hub/traces";
+import { leaveOnWall, leftOnWall } from "@/components/hub/traces";
 import styles from "./cafeteria/cafeteria.module.css";
 
 /** Through the hole, and back out of it. */
@@ -36,6 +41,8 @@ const SETTLED_MS = 2200;
 const MELT_MS = 1200;
 /** The film may be this late before one sits down without it. */
 const FILM_PATIENCE_MS = 1500;
+/** When a foot comes down in the film, in seconds. */
+const FILM_STEPS = [0.35, 0.93, 1.5, 2.08];
 /** So long for one still to become the next one of the same view. */
 const JOIN_MS = 220;
 /** The frame, once the eye has gone through it. */
@@ -55,6 +62,33 @@ const PEEK_GIVE = 0.03;
 const PEEK_BACK = 0.4;
 const TAP_PX = 9;
 
+/** A hand that rests this long walks. It stops when the hand lets go. */
+const HOLD_MS = 320;
+/** One step: metres, and how long it takes. */
+const STRIDE = 0.68;
+const PACE = STRIDE / 0.6;
+/** How late the body follows, starting and stopping. */
+const BODY = 0.24;
+/** The hand pulled down this far while it rests: one goes backwards. */
+const PULL_PX = 56;
+const WHEEL_PX = 120;
+/** From the round picture to the stills, and back. Both show the same. */
+const HANDOVER_S = 0.25;
+/** To the window without the stills. */
+const CROSS_MS = 1500;
+const CROSS_STEPS = [0.08, 0.36, 0.64, 0.92];
+/** At the window the head turns by itself, slowly, to what matters there. */
+const LOOK_S = 0.9;
+/** The body goes up and down a little: metres. */
+const SWAY = 0.009;
+/** The eyes, used to the dark, when the light is back. */
+const DAZZLE = 0.3;
+/** Where the lit window is in the field, from the middle, as parts of the window. */
+const FIELD_LIT = { x: -0.1, y: 0.05 };
+/** Out to the house: as large as it is in the field, then the field itself. */
+const PASS_MS = 2400;
+const PASS_ZOOM = 1.28;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const towards = (from: number, to: number, dt: number, tau: number) => to + (from - to) * Math.exp(-dt / tau);
 /** Past the end it still gives a little, less and less. */
@@ -63,20 +97,22 @@ const soft = (v: number, end: number, give = GIVE) => {
   return over <= 0 ? v : Math.sign(v) * (end + give * (1 - Math.exp(-over / give)));
 };
 
-type Way = "paper" | "exit" | null;
+type Way = "paper" | "exit" | "plate" | "house" | null;
 
 export default function Cafeteria(props: SpaceProps) {
-  const { audio, direct, reduced, leaving, onLeave } = props;
+  const { audio, direct, reduced, leaving, onLeave, onPass } = props;
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const walking = useRef<HTMLCanvasElement>(null);
   const sign = useRef<HTMLButtonElement>(null);
 
   const leave = useRef(onLeave);
+  const pass = useRef(onPass);
   const pictureNow = useRef(props.picture);
-  useEffect(() => { leave.current = onLeave; pictureNow.current = props.picture; });
+  useEffect(() => { leave.current = onLeave; pass.current = onPass; pictureNow.current = props.picture; });
 
   /** Filled by the effect below, for `leaving` and the two buttons. */
-  const go = useRef<{ back: () => void } | null>(null);
+  const go = useRef<{ back: () => void; light: () => void; house: () => void } | null>(null);
   useEffect(() => {
     if (leaving) go.current?.back();
   }, [leaving]);
@@ -84,6 +120,7 @@ export default function Cafeteria(props: SpaceProps) {
   useEffect(() => {
     const el = root.current!;
     const cv = canvas.current!;
+    const walkCv = walking.current!;
     const exit = sign.current!;
     const hubImage = document.querySelector<HTMLImageElement>("[data-picture] img");
     const openings = document.querySelector<HTMLCanvasElement>("canvas[data-openings]");
@@ -95,7 +132,7 @@ export default function Cafeteria(props: SpaceProps) {
       if (gone) return;
       gone = true;
       cancelAnimationFrame(raf);
-      if (arrivedAt) leaveOnWall({ torn: true });
+      if (arrivedAt) leaveOnWall({ torn: true, dark });
       leave.current();
     };
 
@@ -106,9 +143,10 @@ export default function Cafeteria(props: SpaceProps) {
       gl = new FlatRenderer(cv);
     }
     const sound = new CafeteriaSound(audio);
+    const noises = new RoomSound(audio, () => sound.level());
 
     // ---------- STATE ----------
-    let phase: "load" | "in" | "here" | "out" = "load";
+    let phase: "load" | "in" | "here" | "out" | "pass" = "load";
     const born = performance.now();
     let since = born;
     /** 0 on the wall of the hub, 1 in the hole. */
@@ -137,6 +175,42 @@ export default function Cafeteria(props: SpaceProps) {
     let away = 1;
     let paper = 1;
 
+    /**
+     * At the table, on the way to the last window, there, or on the way
+     * without the stills.
+     */
+    let stand: "table" | "walk" | "cross" | "pane" = "table";
+    /** Counted in stills. They stand closer together where things are near. */
+    let step = 0;
+    /** Metres a second. */
+    let pace = 0;
+    /** Where one goes without a hand that holds, in metres from the seat. */
+    let aim: number | null = null;
+    /** Feet that have come down since the table. */
+    let feet = 0;
+    /** How much of the walk's own canvas one sees. */
+    let walkSeen = 0;
+    /** 1: at the window. */
+    let at = 0;
+    let crossing = { since: 0, to: 1, feet: 0 };
+    /** Where one looked in the place one has left, while it is still seen. */
+    let was = { yaw: 0, pitch: 0 };
+
+    /** Where the head goes at the window, until a hand turns it. */
+    let lookTo: number | null = null;
+
+    /** The light. It was left out: then one is where one put it out. */
+    let dark = leftOnWall().dark;
+    const cameBack = dark;
+    let touchedAt = 0;
+    let clicks: number[] = [];
+    let lamps = dark ? 0 : 1;
+    let eyes = dark ? 1 : 0;
+    let dazzle = 0;
+    let passAt = 0;
+    let passed = 0;
+    let passFrom = { yaw: 0, pitch: 0 };
+
     let vw = 0;
     let vh = 0;
     let frame: Frame = frameFor(window.innerWidth, window.innerHeight);
@@ -149,7 +223,9 @@ export default function Cafeteria(props: SpaceProps) {
     const peek = { x: 0, y: 0, to: { x: 0, y: 0 } };
     const press = { x: 0, y: 0, amount: 0, to: 0 };
     let hand: null | {
-      id: number; way: Way; touch: boolean; x: number; y: number; far: boolean;
+      id: number; way: Way; touch: boolean; x: number; y: number; far: boolean; since: number;
+      /** It rests, and so one walks: forwards, or backwards. */
+      walk: 0 | 1 | -1;
       /** The last moves, for the glide. */
       trail: { x: number; y: number; t: number }[];
     } = null;
@@ -162,6 +238,13 @@ export default function Cafeteria(props: SpaceProps) {
     let film: Film | null = null;
     let noFilm = false;
     let noRound = false;
+    let lit: HTMLImageElement | null = null;
+    let unlit: HTMLImageElement | null = null;
+    let hasLit = false;
+    let hasDark = false;
+    let paneAsked = false;
+    let stills: Stills | null = null;
+    let drawnWalk = "";
     let shown = -1;
     const abort = new AbortController();
 
@@ -171,10 +254,34 @@ export default function Cafeteria(props: SpaceProps) {
       else back();
     };
     let asked = 0;
+    const shape = () => (frame === TALL ? "tall" : "wide");
+    const stop = () => room.stops?.[shape()];
+    /** The window, and the way to it. Nobody needs them before one sits. */
+    const fetchPane = (f: Frame) => {
+      paneAsked = true;
+      if (!room.stops) return;
+      const mine = asked;
+      const stale = () => gone || mine !== asked;
+      loadPane(room.variant, f, false).then((it) => { if (!stale()) lit = it; }, () => {});
+      loadPane(room.variant, f, true).then((it) => { if (!stale()) unlit = it; }, () => {});
+      if (stills || reduced || !(gl instanceof CafeteriaRenderer)) return;
+      loadWalk(WALK, abort.signal).then((walked) => {
+        if (gone || stills) return;
+        stills = new Stills(walkCv, walked, WALK);
+        stills.use(shape());
+      }).catch(() => { /* one gets there without them */ });
+    };
     const fetchSet = async (f: Frame) => {
       const mine = ++asked;
       const stale = () => gone || mine !== asked;
-      if (seat === "standing") {
+      if (cameBack && !arrivedAt && room.stops) {
+        const it = await loadPane(room.variant, f, true);
+        if (stale()) return;
+        frame = f;
+        gl.picture("uDark", it);
+        settleAtPane();
+        hasView = hasDark = force = true;
+      } else if (seat === "standing") {
         const view = await loadView(room.variant, f);
         if (stale()) return;
         // The film may have started meanwhile. It keeps the frame it has.
@@ -183,6 +290,12 @@ export default function Cafeteria(props: SpaceProps) {
           frame = f;
           hasView = force = true;
         }
+      }
+      if (paneAsked) {
+        frame = f;
+        stills?.use(shape());
+        drawnWalk = "";
+        fetchPane(f);
       }
       loadRound(room.variant, f).then((image) => {
         if (!stale()) round = image;
@@ -235,6 +348,8 @@ export default function Cafeteria(props: SpaceProps) {
 
     // ---------- SIZE ----------
     let lens = 1;
+    /** The middle of what one can see from here, and how far around it. */
+    let mid = 0;
     let end = { yaw: 1, pitch: 0.3 };
     let reach = { x: 0, y: 0 };
     const layout = () => {
@@ -253,8 +368,35 @@ export default function Cafeteria(props: SpaceProps) {
     // ---------- THE WAYS OUT ----------
     /** A point of the room, in CSS pixels, or null when it is behind. */
     const place = (point: V3) => {
-      const at = onWindow(point, eyeAt(room.eyes, along), head.yaw, head.pitch, lens);
-      return at && { x: vw / 2 + at.x - peek.x * lens, y: vh / 2 + at.y + peek.y * lens };
+      const it = onWindow(point, eyeNow(), head.yaw, head.pitch, lens);
+      return it && { x: vw / 2 + it.x - peek.x * lens, y: vh / 2 + it.y + peek.y * lens };
+    };
+    const eyeNow = (): V3 => {
+      if (stand === "walk" && stills) {
+        const [x, d, z] = stills.view(step).eye;
+        return [x, z, d];
+      }
+      return (at > 0.5 && stop()?.eye) || eyeAt(room.eyes, along);
+    };
+    /** What answers a hand in front of the window. */
+    const atPane = (x: number, y: number, touch: boolean): Way => {
+      const it = stop();
+      if (!it) return null;
+      const more = touch ? 24 : 8;
+      const p = place(it.plate.at);
+      const [hw, hh] = it.plate.half;
+      const [px, py, pz] = it.plate.at;
+      const corner = place([px + hw, py + hh, pz]);
+      if (p && corner) {
+        const w = Math.abs(corner.x - p.x) + more;
+        const h = Math.abs(corner.y - p.y) + more;
+        if (Math.abs(x - p.x) < w && Math.abs(y - p.y) < h) return "plate";
+      }
+      if (!dark || eyes < 0.3) return null;
+      const [l, r, b, t] = it.house;
+      const a = place(farPoint(it.eye, l, b));
+      const c = place(farPoint(it.eye, r, t));
+      return a && c && x > a.x - more && x < c.x + more && y > c.y - more && y < a.y + more ? "house" : null;
     };
     const onDoor = (x: number, y: number, more: number) => {
       const a = place(DOORWAY[0]);
@@ -273,13 +415,16 @@ export default function Cafeteria(props: SpaceProps) {
       return inside;
     };
     const wayAt = (x: number, y: number, touch: boolean): Way => {
-      if (!arrivedAt || phase === "out") return null;
-      if (seat === "sitting") {
+      if (!arrivedAt || phase === "out" || phase === "pass" || stand === "cross") return null;
+      if (stand === "pane") {
+        const it = atPane(x, y, touch);
+        if (it) return it;
+      } else if (stand === "table" && seat === "sitting") {
         if (Math.abs(around(x - vw / 2, y - vh / 2, head.yaw, head.pitch, lens)) > EDGE - 12 / lens) return "paper";
-      } else if (!inFrame(x, y)) return "paper";
-      const at = place(room.exit);
+      } else if (stand === "table" && !inFrame(x, y)) return "paper";
+      const red = place(room.exit);
       const near = touch ? 30 : 24;
-      if (at && Math.abs(x - at.x) < near && Math.abs(y - at.y) < near) return "exit";
+      if (red && Math.abs(x - red.x) < near && Math.abs(y - red.y) < near) return "exit";
       return onDoor(x, y, touch ? 12 : 3) ? "exit" : null;
     };
 
@@ -291,20 +436,185 @@ export default function Cafeteria(props: SpaceProps) {
       sound.enter(p === 1 ? 0.8 : ((IN_MS / 1000) * ARRIVE_AT * 0.85));
     };
     function back() {
-      if (gone || phase === "out") return;
+      if (gone || phase === "out" || (phase === "pass" && !passAt)) return;
       if (phase === "load") { done(); return; }
       phase = "out";
       since = performance.now();
       glareOut = glare;
       hand = null;
       delete el.dataset.hand;
+      if (stand === "walk") {
+        // What is under the stills is the nearer of the two places.
+        at = hasLit && step > last() / 2 ? 1 : 0;
+        was = { yaw: head.yaw, pitch: head.pitch };
+      }
+      noises.leave(reduced ? FADE_MS / 1000 : (p * OUT_MS) / 1000);
       sound.leave(reduced ? FADE_MS / 1000 : (p * OUT_MS) / 1000, reduced);
       if (reduced) {
         el.style.background = "none";
         el.style.opacity = "0";
       }
     }
-    go.current = { back };
+
+    // ---------- THE WAY TO THE WINDOW ----------
+    const last = () => (stills ? stills.way.stills.length - 1 : 0);
+    /** From the seat to a still, and to any place between two of them. */
+    const metres = (s: number): number => {
+      const i = Math.floor(s);
+      const still = stills?.way.stills[i] as { m?: number } | undefined;
+      const a = still?.m ?? i * STRIDE;
+      return s === i ? a : a + (metres(i + 1) - a) * (s - i);
+    };
+    const stillAt = (m: number) => {
+      let i = 0;
+      while (i < last() - 1 && metres(i + 1) < m) i++;
+      const a = metres(i);
+      return i + clamp((m - a) / (metres(i + 1) - a), 0, 1);
+    };
+    /** The last foot comes down at the window. */
+    const stride = () => metres(last()) / Math.max(1, Math.round(metres(last()) / STRIDE));
+    function settleAtPane() {
+      seat = "sitting";
+      stand = "pane";
+      at = along = 1;
+      blend = [0, 0, 1];
+      away = PAST;
+      restAt = 0;
+      head.yaw = head.to.yaw = (dark ? stop()?.field : null) ?? stop()?.rest ?? 0;
+      head.pitch = head.to.pitch = 0;
+    }
+    /** Without the stills, or for somebody who wants nothing to move. */
+    const cross = (to: 0 | 1) => {
+      if (to ? !hasLit : !hasRound) return;
+      crossing = { since: performance.now(), to, feet: 0 };
+      was = { yaw: head.yaw, pitch: head.pitch };
+      stand = "cross";
+      restAt = 0;
+      head.yaw = head.to.yaw = to ? (stop()?.rest ?? 0) : frame.rest;
+      head.pitch = head.to.pitch = 0;
+      if (to) feet = 0;
+    };
+    /** Can one go from here, in this direction? Then one does. */
+    const setOff = (way: 1 | -1) => {
+      if (phase !== "here" || seat !== "sitting" || dark || lamps < 1) return false;
+      if (stand === "walk") return true;
+      if (stand !== (way > 0 ? "table" : "pane")) return false;
+      const from = way > 0 ? 0 : last();
+      const [lo, hi] = stills?.open(from) ?? [0, 0];
+      if (lo === hi) {
+        cross(way > 0 ? 1 : 0);
+        return false;
+      }
+      restAt = 0;
+      stand = "walk";
+      step = from;
+      pace = 0;
+      if (way > 0) feet = 0;
+      return true;
+    };
+    /** One step, for a touch, a key or the wheel. */
+    const stepOnce = (way: 1 | -1) => {
+      if (!setOff(way)) return;
+      aim = clamp((Math.round((aim ?? metres(step)) / stride()) + way) * stride(), 0, metres(last()));
+    };
+    const walkOn = (dt: number) => {
+      if (!stills) return;
+      const [lo, hi] = stills.open(step).map(metres);
+      const before = metres(step);
+      const hold = hand?.walk ?? 0;
+      if (hold) aim = null;
+      const left = hold > 0 ? hi - before : before - lo;
+      const want = hold
+        ? hold * Math.min(PACE, left * 4)
+        : aim === null ? 0 : clamp((clamp(aim, lo, hi) - before) * 4, -PACE, PACE);
+      // First the head turns to the way.
+      pace = towards(pace, walkSeen > 0 ? want : 0, dt, BODY);
+      if (Math.abs(pace) < 0.02 && !want) pace = 0;
+      const now = clamp(before + pace * dt, lo, hi);
+      step = stillAt(now);
+      const end = Math.round(step);
+      if (Math.abs(now - metres(end)) < 0.008 && Math.abs(want) < 0.07) step = end;
+      const foot = (m: number) => (now > before ? Math.floor(m / stride() + 1e-6) : Math.ceil(m / stride() - 1e-6));
+      if (now !== before && foot(now) !== foot(before)) noises.step(++feet, (now / metres(last())) * 2 - 1);
+      // The head goes with the way, and comes back to it.
+      const { yaw } = stills.view(step);
+      const turned = yaw - mid;
+      mid = yaw;
+      if (walkSeen > 0) {
+        head.yaw += turned;
+        head.to.yaw += turned;
+      }
+      if (Math.abs(pace) > 0.2 || walkSeen === 0) {
+        head.to.yaw = towards(head.to.yaw, yaw, dt, walkSeen ? 0.5 : 0.12);
+        head.to.pitch = towards(head.to.pitch, 0, dt, walkSeen ? 0.5 : 0.12);
+      }
+      if (walkSeen < 1) return;
+      if (step === last() && hasLit && !(hold < 0) && (aim ?? Infinity) >= metres(step)) {
+        stand = "pane";
+        at = 1;
+        lookTo = stop()?.rest ?? null;
+      } else if (step === 0 && !(hold > 0) && !aim && !pace) {
+        stand = "table";
+        at = 0;
+      } else return;
+      pace = 0;
+      aim = null;
+    };
+
+    // ---------- THE LIGHT ----------
+    const light = () => {
+      if (phase !== "here" || stand !== "pane" || (dark ? !hasLit : !hasDark)) return;
+      dark = !dark;
+      touchedAt = performance.now();
+      clicks = noises.lights(!dark);
+      sound.light(!dark);
+      hand = null;
+      if (dark) lamps = eyes = dazzle = 0;
+      lookTo = (dark ? stop()?.field : null) ?? null;
+      force = true;
+    };
+    const stepLight = (now: number, dt: number) => {
+      if (!touchedAt) return;
+      const t = (now - touchedAt) / 1000;
+      if (dark) {
+        eyes = eyesAt(t);
+        return;
+      }
+      const to = LEVELS[Math.min(clicks.filter((c) => t >= c).length, LEVELS.length - 1)];
+      if (to === 1 && lamps < 0.9 && !dazzle) dazzle = DAZZLE * eyes;
+      lamps = towards(lamps, to, dt, 0.03);
+      if (lamps > 0.998) lamps = 1;
+      if (lamps < 1) return;
+      dazzle = towards(dazzle, 0, dt, 0.7);
+      if (dazzle < 0.002) eyes = dazzle = touchedAt = 0;
+    };
+
+    // ---------- OUT TO THE HOUSE ----------
+    const walkOut = () => {
+      if (phase !== "here" || stand !== "pane" || !dark || eyes < 0.3) return;
+      phase = "pass";
+      passAt = performance.now();
+      passFrom = { yaw: head.yaw, pitch: head.pitch };
+      hand = null;
+      delete el.dataset.hand;
+      noises.outside(PASS_MS / 1000);
+    };
+    const stepOut = (now: number) => {
+      const it = stop();
+      if (!it || !passAt) return;
+      passed = reduced ? 1 : smooth(0, PASS_MS, now - passAt);
+      // Until the lit window is where the field has it.
+      const f = focal(frame, vw, vh) * PASS_ZOOM;
+      const yaw = it.lit[0] - Math.atan((FIELD_LIT.x * vw) / f);
+      const pitch = it.lit[1] + Math.atan((FIELD_LIT.y * vh) / f);
+      head.yaw = head.to.yaw = passFrom.yaw + (yaw - passFrom.yaw) * passed;
+      head.pitch = head.to.pitch = passFrom.pitch + (pitch - passFrom.pitch) * passed;
+      if (passed < 1) return;
+      passAt = 0;
+      leaveOnWall({ torn: true, dark });
+      pass.current("floor", 1);
+    };
+    go.current = { back, light, house: walkOut };
 
     // ---------- SITTING DOWN ----------
     const sit = () => {
@@ -358,6 +668,7 @@ export default function Cafeteria(props: SpaceProps) {
         if (shown < 0) return;
         along = over ? 1 : clamp(video.currentTime / (video.duration || 3), along, 1);
         away = 1 + (PAST - 1) * smooth(0, 0.5, along);
+        while (phase === "here" && feet < FILM_STEPS.length && video.currentTime >= FILM_STEPS[feet]) noises.step(++feet, 0);
         if (!over) {
           const b = Math.min(1, blend[1] + (dt * 1000) / JOIN_MS);
           blend = [1 - b, b, 0];
@@ -379,7 +690,7 @@ export default function Cafeteria(props: SpaceProps) {
           paper = 1;
         }
       }
-      if (seat === "sitting" && phase !== "out") {
+      if (seat === "sitting" && phase !== "out" && stand === "table") {
         away = PAST;
         along = 1;
         blend = [0, 0, 1];
@@ -391,37 +702,81 @@ export default function Cafeteria(props: SpaceProps) {
           if (t === 1) restAt = 0;
         }
       }
+      if (seat !== "sitting" || !arrivedAt) return;
+
+      // ---------- AWAY FROM THE TABLE ----------
+      if (!paneAsked && phase === "here") fetchPane(frame);
+      if (!pace && !hand && !restAt && stand !== "cross" && !(touchedAt && !dark)) {
+        // One large picture at a time, while nothing moves.
+        if (lit) {
+          gl.picture("uPane", lit);
+          lit = null;
+          hasLit = force = true;
+        } else if (unlit && !(dark && touchedAt)) {
+          gl.picture("uDark", unlit);
+          unlit = null;
+          hasDark = force = true;
+        }
+      }
+      if (stills?.prepare(stand === "pane" ? last() : step)) drawnWalk = "";
+      if (hand && !hand.far && !hand.way && !hand.walk && now - hand.since > HOLD_MS) {
+        if (stand === "pane") hand.walk = 1;
+        else if (setOff(1)) hand.walk = 1;
+      }
+      if (hand?.walk === -1 && stand === "pane") setOff(-1);
+      if (stand === "walk") walkOn(dt);
+      if (stand === "cross") {
+        const t = clamp((now - crossing.since) / CROSS_MS, 0, 1);
+        at = crossing.to ? smooth(0, 1, t) : 1 - smooth(0, 1, t);
+        while (crossing.feet < CROSS_STEPS.length && t >= CROSS_STEPS[crossing.feet]) {
+          noises.step(++feet, crossing.to ? crossing.feet / 3 : 1 - crossing.feet / 3);
+          crossing.feet++;
+        }
+        if (t === 1) stand = crossing.to ? "pane" : "table";
+      }
+      stepLight(now, dt);
+      if (stand !== "pane" || phase !== "here") lookTo = null;
+      else if (lookTo !== null && !walkSeen) {
+        head.to.yaw = towards(head.to.yaw, lookTo, dt, LOOK_S);
+        if (Math.abs(head.to.yaw - lookTo) < 0.002) lookTo = null;
+      }
+      if (phase === "pass") stepOut(now);
     };
 
     // ---------- THE HAND ----------
     const turn = (dx: number, dy: number, touch: boolean) => {
+      if (stand === "cross" || phase === "pass") return;
       const k = (touch ? TURN.touch : TURN.mouse) / lens;
       const room = GIVE * 3;
       restAt = 0;
+      lookTo = null;
       if (seat === "standing") {
         peek.to.x = clamp(peek.to.x - dx * k, -reach.x - PEEK_GIVE * 3, reach.x + PEEK_GIVE * 3);
         peek.to.y = clamp(peek.to.y + dy * k, -reach.y - PEEK_GIVE * 3, reach.y + PEEK_GIVE * 3);
       }
       if (seat !== "sitting") return;
-      head.to.yaw = clamp(head.to.yaw - dx * k, -end.yaw - room, end.yaw + room);
+      head.to.yaw = clamp(head.to.yaw - dx * k, mid - end.yaw - room, mid + end.yaw + room);
       head.to.pitch = clamp(head.to.pitch + dy * k, -end.pitch - room, end.pitch + room);
     };
     const cursor = { x: 0, y: 0, seen: false };
     let pointedAs = "";
     /** A hand on what a click answers, an open one where one can look around. */
     const point = (x: number, y: number) => {
-      const goes = arrivedAt && phase !== "out" && (seat === "standing" || !!wayAt(x, y, false));
+      const goes = arrivedAt && phase !== "out" && phase !== "pass" && (seat === "standing" || !!wayAt(x, y, false));
       if (goes) el.dataset.hand = "go";
       else if (seat === "sitting") el.dataset.hand = "look";
       else delete el.dataset.hand;
     };
     const onDown = (e: PointerEvent) => {
-      if (hand || e.button !== 0 || !arrivedAt || phase === "out") return;
+      if (hand || e.button !== 0 || !arrivedAt || phase === "out" || phase === "pass") return;
       restAt = 0;
+      aim = lookTo = null;
       const touch = e.pointerType !== "mouse";
       const way = wayAt(e.clientX, e.clientY, touch);
       const at = { x: e.clientX, y: e.clientY };
-      hand = { id: e.pointerId, way, touch, ...at, far: false, trail: [{ ...at, t: e.timeStamp }] };
+      hand = {
+        id: e.pointerId, way, touch, ...at, far: false, since: performance.now(), walk: 0, trail: [{ ...at, t: e.timeStamp }],
+      };
       if (way === "paper") {
         Object.assign(press, at);
         press.to = 1;
@@ -436,6 +791,12 @@ export default function Cafeteria(props: SpaceProps) {
       }
       if (e.pointerId !== hand.id) return;
       const last = hand.trail[hand.trail.length - 1];
+      if (hand.walk) {
+        hand.walk = e.clientY - hand.y > PULL_PX ? -1 : 1;
+        turn(e.clientX - last.x, 0, hand.touch);
+        hand.trail = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
+        return;
+      }
       if (!hand.far && Math.hypot(e.clientX - hand.x, e.clientY - hand.y) > TAP_PX) {
         hand.far = true;
         press.to = 0;
@@ -447,13 +808,20 @@ export default function Cafeteria(props: SpaceProps) {
     };
     const onUp = (e: PointerEvent) => {
       if (!hand || e.pointerId !== hand.id) return;
-      const { way, far, trail, touch } = hand;
+      const { way, far, trail, touch, walk } = hand;
       hand = null;
       press.to = 0;
       if (e.type === "pointercancel") return;
+      if (walk) {
+        if (!touch) point(e.clientX, e.clientY);
+        return;
+      }
       // A tap goes. A hand that moved was looking around.
       if (!far) {
-        if (way) back();
+        if (way === "plate") light();
+        else if (way === "house") walkOut();
+        else if (way) back();
+        else if (seat === "sitting") stepOnce(1);
         else sit();
       }
       if (!touch) point(e.clientX, e.clientY);
@@ -468,13 +836,30 @@ export default function Cafeteria(props: SpaceProps) {
       if (e.key === "Escape") { back(); return; }
       if (!arrivedAt || phase === "out") return;
       if (e.key === "Enter" || e.key === " ") {
-        if (!(e.target instanceof HTMLButtonElement)) sit();
+        if (e.target instanceof HTMLButtonElement) return;
+        if (stand === "pane") light();
+        else if (seat === "sitting") stepOnce(1);
+        else sit();
+        return;
+      }
+      if (seat === "sitting" && !dark && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        stepOnce(e.key === "ArrowUp" ? 1 : -1);
         return;
       }
       const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (!step) return;
       e.preventDefault();
       turn(step[0] * lens * 0.16, step[1] * lens * 0.1, false);
+    };
+    let wheel = 0;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (seat !== "sitting" || phase !== "here" || hand) return;
+      wheel -= e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);
+      if (Math.abs(wheel) < WHEEL_PX) return;
+      stepOnce(wheel > 0 ? 1 : -1);
+      wheel = 0;
     };
     // A finger that rests is not a request for a menu.
     const onMenu = (e: Event) => { if (hand?.touch) e.preventDefault(); };
@@ -485,14 +870,15 @@ export default function Cafeteria(props: SpaceProps) {
     window.addEventListener("pointercancel", onUp);
     window.addEventListener("keydown", onKey);
     el.addEventListener("contextmenu", onMenu);
+    el.addEventListener("wheel", onWheel, { passive: false });
 
     // ---------- EVERY FRAME ----------
-    let last = born;
+    let lastTick = born;
     let drawn = "";
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = clamp((now - last) / 1000, 0, 0.05);
-      last = now;
+      const dt = clamp((now - lastTick) / 1000, 0, 0.05);
+      lastTick = now;
       layout();
 
       if (phase === "load") {
@@ -517,20 +903,25 @@ export default function Cafeteria(props: SpaceProps) {
       }
       if (!arrivedAt && phase !== "out" && p >= ARRIVE_AT) {
         arrivedAt = now;
+        if (dark) {
+          noises.lights(false, true);
+          sound.light(false);
+        }
+        noises.enter(1.5);
         sound.begin();
       }
 
       if (phase === "out") {
         // Dark again: what is left is what the hub shows behind its strip.
         const there = smooth(0.08, 0.5, p);
-        glare = glareOut * there + SLIT.glare * (1 - there);
+        glare = glareOut * there + (dark ? 0 : SLIT.glare * (1 - there));
         seen = Math.min(seen, smooth(0.04, 0.3, p));
         if (!reduced) away = Math.min(away, 1 + (PAST - 1) * smooth(0.5, 1, p));
       } else {
         if (hasView) seen = Math.min(1, seen + dt / 0.45);
         lids = Math.min(1, lids + dt / 0.8);
-        glare = arrivedAt
-          ? 1 - smooth(DAZED_MS, DAZED_MS + ADAPT_MS, now - arrivedAt)
+        glare = cameBack ? dazzle : arrivedAt
+          ? dazzle + 1 - smooth(DAZED_MS, DAZED_MS + ADAPT_MS, now - arrivedAt)
           : SLIT.glare + (1 - SLIT.glare) * smooth(0.06, 0.55, p);
         stepSeat(now, dt);
       }
@@ -539,13 +930,24 @@ export default function Cafeteria(props: SpaceProps) {
       const way = approach(p, pictureNow.current(), vw, vh, caught);
       const full = focal(frame, vw, vh);
       const slit = way.k / SLIT.tangent;
-      lens = p === 1 ? full : slit * (full / slit) ** way.come;
+      lens = (p === 1 ? full : slit * (full / slit) ** way.come) * PASS_ZOOM ** passed;
       if (p === 1) {
         end = limits(full, vw, vh);
+        if (stand === "walk" && stills) {
+          // Each still is a little wider than the window, and no more.
+          const [, r, , t] = stills.view(step).win;
+          end = {
+            yaw: Math.max(0, Math.atan(r) - Math.atan(vw / 2 / full)) * 0.8,
+            pitch: Math.max(0, Math.atan(t) - Math.atan(vh / 2 / full)) * 0.7,
+          };
+        } else {
+          mid = 0;
+          if (stand === "pane" || (stand === "cross" && crossing.to)) end = paneLimits(full, vw, vh);
+        }
         reach = spare(frame, full, vw, vh);
       }
       if (!hand) {
-        head.to.yaw = clamp(head.to.yaw, -end.yaw, end.yaw);
+        head.to.yaw = clamp(head.to.yaw, mid - end.yaw, mid + end.yaw);
         head.to.pitch = clamp(head.to.pitch, -end.pitch, end.pitch);
         peek.to.x = clamp(peek.to.x, -reach.x, reach.x);
         peek.to.y = clamp(peek.to.y, -reach.y, reach.y);
@@ -558,51 +960,74 @@ export default function Cafeteria(props: SpaceProps) {
         peek.x = towards(peek.x, soft(peek.to.x, reach.x, PEEK_GIVE), dt, lag);
         peek.y = towards(peek.y, soft(peek.to.y, reach.y, PEEK_GIVE), dt, lag);
       }
-      if (phase !== "out") {
-        head.yaw = towards(head.yaw, soft(head.to.yaw, end.yaw), dt, HEAVY);
+      if (phase !== "out" && phase !== "pass") {
+        head.yaw = towards(head.yaw, mid + soft(head.to.yaw - mid, end.yaw), dt, HEAVY);
         head.pitch = towards(head.pitch, soft(head.to.pitch, end.pitch), dt, HEAVY);
       }
       press.amount = towards(press.amount, press.to, dt, press.to > press.amount ? 0.06 : 0.2);
 
       // The room has changed under a mouse that lies still.
-      const as = `${arrivedAt > 0} ${seat}`;
+      const as = `${arrivedAt > 0} ${seat} ${stand} ${dark && eyes > 0.3}`;
       if (as !== pointedAs && cursor.seen && !hand) {
         pointedAs = as;
         point(cursor.x, cursor.y);
       }
 
+      // ---------- THE STILLS ----------
+      if (stand === "walk" && phase !== "out" && stills) {
+        const [x, d, z] = stills.view(step).eye;
+        const tx = vw / 2 / lens;
+        const ty = vh / 2 / lens;
+        const up = z - ((SWAY * Math.abs(pace)) / PACE) * Math.cos((2 * Math.PI * metres(step)) / stride());
+        const view = {
+          eye: [x, d, up] as const, yaw: head.yaw, pitch: -head.pitch, win: [-tx, tx, -ty, ty] as const,
+        };
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const key = [step, up, head.yaw, head.pitch, vw, vh, dpr].map((n) => n.toFixed(5)).join();
+        if (key !== drawnWalk && stills.draw(step, view, vw, vh, dpr)) drawnWalk = key;
+        const fits = Math.abs(head.yaw - mid) <= end.yaw + 0.03 && Math.abs(head.pitch) <= end.pitch + 0.03;
+        if (drawnWalk && (fits || walkSeen)) walkSeen = Math.min(1, walkSeen + dt / HANDOVER_S);
+      } else walkSeen = Math.max(0, walkSeen - dt / HANDOVER_S);
+      const opacity = walkSeen.toFixed(3);
+      if (walkCv.style.opacity !== opacity) walkCv.style.opacity = opacity;
+
+      // While one place gives way to the other, each keeps its own look.
+      const there = stand === "cross" ? crossing.to === 1 : at === 1;
       const look: Look = {
         way, frame, focal: lens,
         up: { x: room.slit * (1 - way.come) + peek.x, y: SLIT.up * (1 - way.come) + peek.y },
-        yaw: head.yaw, pitch: head.pitch,
+        ...(there ? was : head),
+        pane: { at, ...(there ? head : was) },
+        lamps, eyes, off: dark,
         blend, seen, glare, lids, away,
         // The frame is behind one's back while one sits.
         paper: seat === "sitting" && phase !== "out" ? 0 : paper,
         // On the way out it stays until the frame has closed inside it.
-        sides: seat === "sitting" && p > 0.42,
+        sides: seat === "sitting" && p > 0.42 && at === 0,
         press,
       };
       // Nothing moves in there, so most of the time there is nothing to do.
       const key = [
         p, head.yaw, head.pitch, peek.x, peek.y, ...blend, seen, glare, lids, away, paper, press.amount, way.x, way.y,
+        at, was.yaw, was.pitch, lamps, eyes, lens, dark ? 1 : 0,
       ].map((v) => v.toFixed(4)).join();
-      if (!force && key === drawn) return;
+      if ((!force && key === drawn) || (walkSeen === 1 && stand === "walk")) return;
       force = false;
       drawn = key;
       gl.draw(look, vw, vh, Math.min(window.devicePixelRatio || 1, 2));
 
-      const at = place(room.exit);
-      if (at) exit.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
+      const red = place(room.exit);
+      if (red) exit.style.transform = `translate(${red.x.toFixed(1)}px, ${red.y.toFixed(1)}px)`;
     };
     raf = requestAnimationFrame(tick);
 
     const onVisible = () => {
       cancelAnimationFrame(raf);
-      last = performance.now();
+      lastTick = performance.now();
       if (document.hidden || gone) return;
       // Browsers stop a film that nobody can see.
       if (seat === "film" && film && !film.video.ended) {
-        stuckAt = last;
+        stuckAt = lastTick;
         film.video.play().catch(() => { noFilm = true; });
       }
       force = true;
@@ -611,6 +1036,7 @@ export default function Cafeteria(props: SpaceProps) {
     document.addEventListener("visibilitychange", onVisible);
     const onLost = (e: Event) => { e.preventDefault(); done(); };
     cv.addEventListener("webglcontextlost", onLost);
+    walkCv.addEventListener("webglcontextlost", onLost);
 
     return () => {
       gone = true;
@@ -620,16 +1046,20 @@ export default function Cafeteria(props: SpaceProps) {
       abort.abort();
       film?.drop();
       sound.stop();
+      noises.stop();
+      stills?.dispose();
       gl.dispose();
       hubImage?.removeEventListener("load", wall);
       document.removeEventListener("visibilitychange", onVisible);
       cv.removeEventListener("webglcontextlost", onLost);
+      walkCv.removeEventListener("webglcontextlost", onLost);
       window.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("keydown", onKey);
       el.removeEventListener("contextmenu", onMenu);
+      el.removeEventListener("wheel", onWheel);
     };
     // One visit, one run. `audio`, `direct` and `reduced` do not change in it.
   }, [audio, direct, reduced]);
@@ -638,8 +1068,11 @@ export default function Cafeteria(props: SpaceProps) {
   return (
     <div ref={root} className={styles.space} data-direct={direct ? "1" : undefined}>
       <canvas ref={canvas} aria-hidden className={styles.canvas} />
+      <canvas ref={walking} aria-hidden className={styles.canvas} style={{ opacity: 0 }} />
       <button type="button" tabIndex={-1} aria-label="Back" className={styles.way} onClick={out} />
       <button ref={sign} type="button" tabIndex={-1} aria-label="Exit" className={styles.way} onClick={out} />
+      <button type="button" tabIndex={-1} aria-label="Light" className={styles.way} onClick={() => go.current?.light()} />
+      <button type="button" tabIndex={-1} aria-label="House" className={styles.way} onClick={() => go.current?.house()} />
     </div>
   );
 }

@@ -27,6 +27,8 @@ type Still = {
   win: Rect;
   /** Depth is kept as near / distance. */
   near: number;
+  /** Metres from the beginning, where they are not evenly apart. */
+  m?: number;
 };
 export type Way = {
   /** Where one stands first. */
@@ -115,9 +117,10 @@ void main(){
   ivec2 at=ivec2(gl_FragCoord.xy);
   vec4 a=texelFetch(uA,at,0),b=texelFetch(uB,at,0);
   // What the two do not agree on, like thin branches, would be seen twice.
-  // There the one gives way to the other late, and quickly.
+  // There the one gives way to the other late, and quickly, but only where
+  // both are sure: what is stretched must not stay.
   vec3 d=abs(sqrt(a.rgb)-sqrt(b.rgb));
-  float late=smoothstep(.62,.84,uMix),m=mix(uMix*uMix*(3.-2.*uMix),late,smoothstep(.02,.07,max(d.r,max(d.g,d.b))));
+  float late=smoothstep(.62,.84,uMix),m=mix(uMix*uMix*(3.-2.*uMix),late,smoothstep(.02,.07,max(d.r,max(d.g,d.b)))*smoothstep(.5,.95,min(a.a,b.a)));
   float wa=a.a*(1.-m),wb=max(b.a,.004)*m;
   o=vec4(enc((a.rgb*wa+b.rgb*wb)/max(wa+wb,1e-5))+(h(gl_FragCoord.xy)-.5)/255.,1.);
 }`;
