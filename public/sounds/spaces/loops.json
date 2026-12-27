@@ -1,0 +1,7 @@
+{
+  "how": "source.loop = true; source.loopStart = 0.5; source.loopEnd = 0.5 + period; source.start(when, 0.5). Seamless, no crossfade needed.",
+  "loopStart": 0.5,
+  "period": {
+    "floor/night.mp3": 51
+  }
+}
