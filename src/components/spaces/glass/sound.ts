@@ -1,4 +1,5 @@
 import type { HubAudio } from "../types";
+import type { Breath } from "./her";
 
 const DIR = "/sounds/spaces/glass/";
 /** Loops are cut to be seamless between these two points. */
@@ -19,7 +20,7 @@ export class GlassSound {
   private playing: AudioScheduledSourceNode[] = [];
   private close: GainNode;
   private pane: BiquadFilterNode;
-  private fingers: { mine?: Finger; hers?: Finger } = {};
+  private rubbing: Finger | null = null;
   private breath: GainNode | null = null;
   /** False once the finger has left, even if the sound was still loading. */
   private breathing = false;
@@ -36,7 +37,7 @@ export class GlassSound {
     this.pane.type = "lowpass";
     this.pane.frequency.value = THROUGH;
     this.pane.connect(out);
-    ["breath-out-1", "breath-out-2", "breath-in", "finger-end-1", "finger-end-2", "drop"]
+    ["breath-out-1", "breath-out-2", "finger-end-1", "finger-end-2", "drop"]
       .forEach((n) => this.load(n).catch(() => {}));
   }
 
@@ -93,22 +94,20 @@ export class GlassSound {
       this.close.gain.setValueAtTime(0, t);
       this.close.gain.linearRampToValueAtTime(0.9, t + Math.max(1.6, seconds));
     }).catch(() => {});
-    for (const who of ["mine", "hers"] as const) {
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(who === "mine" ? out : this.pane);
-      this.loop("finger-loop", FINGER_PERIOD, gain)
-        .then((source) => { if (source) this.fingers[who] = { gain, source }; })
-        .catch(() => {});
-    }
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(out);
+    this.loop("finger-loop", FINGER_PERIOD, gain)
+      .then((source) => { if (source) this.rubbing = { gain, source }; })
+      .catch(() => {});
   }
 
   /** `speed` in CSS pixels a second. 0 is silence. Call it every frame. */
-  finger(who: "mine" | "hers", speed: number) {
-    const f = this.fingers[who];
+  finger(speed: number) {
+    const f = this.rubbing;
     if (!f) return;
     const k = Math.min(1, speed / 1500);
-    const loud = speed < 6 ? 0 : (0.14 + 0.72 * Math.sqrt(k)) * (who === "mine" ? 1 : 0.55);
+    const loud = speed < 6 ? 0 : 0.14 + 0.72 * Math.sqrt(k);
     const t = this.audio.ctx.currentTime;
     f.gain.gain.setTargetAtTime(loud, t, loud ? 0.05 : 0.07);
     f.source.playbackRate.setTargetAtTime(0.78 + 0.5 * k, t, 0.08);
@@ -128,9 +127,9 @@ export class GlassSound {
       });
   }
 
-  /** She breathes out, on the other side. */
-  exhale() {
-    void this.play(`breath-out-${1 + (this.turn.out++ % 2)}`, 0.6, { hers: true, rate: 0.9 });
+  /** She breathes out, on the other side. Which one, and how, is hers alone. */
+  exhale(b: Breath) {
+    void this.play(`breath-out-${1 + (Math.abs(b.n) % 2)}`, 0.3 * b.strength, { hers: true, rate: 0.98 - 0.09 * b.length });
   }
 
   /** The finger left before the breath was over. */
@@ -139,10 +138,6 @@ export class GlassSound {
     const t = this.audio.ctx.currentTime;
     this.breath?.gain.setTargetAtTime(0, t + SOFT_S, 0.12);
     this.breath = null;
-  }
-
-  inhale() {
-    void this.play("breath-in", 0.7, { hers: true });
   }
 
   drop(pan: number) {
@@ -157,8 +152,7 @@ export class GlassSound {
     const { ctx, setRoom } = this.audio;
     setRoom({ gain: 0.8, lowpass: 20000, highpass: 20 }, seconds);
     this.hush();
-    this.finger("mine", 0);
-    this.finger("hers", 0);
+    this.finger(0);
     this.close.gain.cancelScheduledValues(ctx.currentTime);
     this.close.gain.setTargetAtTime(0, ctx.currentTime, seconds / 3);
   }

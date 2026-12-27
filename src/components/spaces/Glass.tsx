@@ -3,12 +3,11 @@ import { useEffect, useRef } from "react";
 import type { SpaceProps } from "./types";
 import { Water } from "./glass/drops";
 import { FlatGlass } from "./glass/flat";
-import { Her } from "./glass/her";
-import { Memory } from "./glass/memory";
+import { breathing } from "./glass/her";
 import { GlassRenderer } from "./glass/renderer";
 import { GlassSound } from "./glass/sound";
-import { pictures } from "./glass/standins";
-import { approach, arrange, type Look, type Surface } from "./glass/surface";
+import { FACE_SRC, pictures } from "./glass/standins";
+import { approach, arrange, type Look, type Move, type Surface } from "./glass/surface";
 import styles from "./glass/glass.module.css";
 
 /** carsnew.png, whatever size the browser was given. */
@@ -91,12 +90,13 @@ export default function Glass(props: SpaceProps) {
     let raf = 0;
     let surface: Surface | null = null;
     let fitted = false;
-    let layout = arrange(window.innerWidth, window.innerHeight);
+    let laid = false;
+    let layout = arrange(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
     const sound = new GlassSound(audio);
-    const memory = new Memory();
     const across = (x: number) => clamp((x / layout.pane.w) * 1.4 - 0.7, -0.7, 0.7);
     const water = new Water(reduced, (x) => sound.drop(across(x)));
-    let her: Her | null = null;
+    /** Her last breath that was heard. */
+    let heardHer = 0;
 
     // ---------- STATE ----------
     let phase: "load" | "near" | "here" | "back" = "load";
@@ -105,15 +105,13 @@ export default function Glass(props: SpaceProps) {
     let far = 0;
     let farFrom = 1;
     let press: Press | null = null;
-    /** What is left of a breath after the finger went, or of arriving. */
+    /** What is left of a breath after the finger went. */
     let puff: null | { x: number; y: number; r: number; until: number; rate: number } = null;
-    let arrived = false;
     let warm = 0;
     let onLeather = false;
     const mouse = { x: 0, y: 0, seen: false, over: false };
     const mine = { x: 0, y: 0, on: 0 };
     const eye = { x: 0, y: 0 };
-    const lean = { x: 0, y: 0, tx: 0, ty: 0 };
     let quality = 0;
     /** Time on this side of the glass, in seconds. It stops while nobody looks. */
     let clock = 0;
@@ -133,16 +131,20 @@ export default function Glass(props: SpaceProps) {
     const fit = () => {
       const old = layout.pane;
       const known = !!surface && fitted;
-      layout = arrange(window.innerWidth, window.innerHeight);
+      layout = arrange(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
       const { x, y, w, h } = layout.pane;
       const q = QUALITY[quality];
-      const move = known && (old.w !== w || old.h !== h) ? memory.carry(old, layout.pane) : undefined;
-      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move);
-      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1 });
-      if (move) {
-        if (press) { press.x = press.x * move.s + move.x; press.y = press.y * move.s + move.y; }
-        her?.startOver(clock);
+      // The window changed, or the phone was turned. What is on the glass keeps
+      // its place around the middle and is never stretched.
+      let move: Move | undefined;
+      if (known && (old.w !== w || old.h !== h)) {
+        const s = clamp(Math.min(w / old.w, h / old.h), 0.55, 1);
+        move = { x: (w - old.w * s) / 2, y: (h - old.h * s) / 2, s };
       }
+      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move);
+      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1 }, layout.worn);
+      if (surface && !known && !laid) { laid = true; water.old(surface); }
+      if (move && press) { press.x = press.x * move.s + move.x; press.y = press.y * move.s + move.y; }
       fitted = !!surface;
       paneEl.style.transform = `translate(${x}px, ${y}px)`;
       paneEl.style.width = `${w}px`;
@@ -159,8 +161,8 @@ export default function Glass(props: SpaceProps) {
     };
 
     const open = async () => {
-      const hub = await picture(hubSrc);
-      const art = await pictures(hub);
+      const [hub, face] = await Promise.all([picture(hubSrc), picture(FACE_SRC)]);
+      const art = await pictures(face);
       if (gone || phase !== "load") return;
       try {
         const gl = new GlassRenderer(sheet());
@@ -186,7 +188,6 @@ export default function Glass(props: SpaceProps) {
       if (phase === "back" || gone) return;
       if (phase === "load") { finish(); return; }
       lift(false);
-      her?.hush(clock);
       phase = "back";
       since = performance.now();
       farFrom = far;
@@ -206,9 +207,8 @@ export default function Glass(props: SpaceProps) {
       const dt = Math.max(0.004, now - p.at);
       p.speed += (d / dt - p.speed) * 0.35;
       const r = layout.finger * clamp(1.08 - p.speed / 9000, 0.86, 1.08);
-      surface!.mark("mine", p.x, p.y, r, x, y, r);
+      surface!.mark("finger", p.x, p.y, r, x, y, r);
       water.wipe(p.x, p.y, x, y, r);
-      memory.move(x, y, now);
       p.x = x;
       p.y = y;
       p.at = now;
@@ -224,7 +224,6 @@ export default function Glass(props: SpaceProps) {
         x0: x, y0: y, x, y, at: now, writes: false, heard: false, speed: 0,
       };
       puff = null;
-      her?.hush(now);
       try { paneEl.setPointerCapture(e.pointerId); } catch { /* already up */ }
     };
 
@@ -248,7 +247,7 @@ export default function Glass(props: SpaceProps) {
           p.writes = true;
           p.at = now - 0.016;
           sound.hush();
-          memory.begin(p.x0, p.y0, now);
+          water.begin();
         }
         wipe(p, x, y, now);
       }
@@ -260,24 +259,21 @@ export default function Glass(props: SpaceProps) {
       if (!p) return;
       press = null;
       const now = time();
-      sound.finger("mine", 0);
+      sound.finger(0);
       if (p.writes) {
-        memory.end();
         water.lift(p.x, p.y, layout.finger);
         if (real) sound.lift(across(p.x));
       } else if (real) {
         // What a finger leaves when it only rested there.
         const r = layout.finger * 1.15;
-        surface!.mark("mine", p.x, p.y, r, p.x, p.y, r);
+        surface!.mark("finger", p.x, p.y, r, p.x, p.y, r);
         const held = now - p.since;
         if (held < TAP_S) {
           if (!p.heard) sound.breathe();
           puff = { x: p.x, y: p.y, r: 90, until: now + 0.6, rate: 1 };
-          memory.dot(p.x, p.y, now);
         }
         if (held < BREATH_S * 0.6) setTimeout(() => { if (!press) sound.hush(); }, held < TAP_S ? 420 : 0);
       } else sound.hush();
-      her?.listen(now);
     };
     const onUp = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") onLeather = false;
@@ -290,6 +286,7 @@ export default function Glass(props: SpaceProps) {
     const onLeatherIn = (e: PointerEvent) => { onLeather = e.type === "pointerdown" || e.pointerType === "mouse"; };
     const onLeatherOut = () => { onLeather = false; };
     const onLeatherClick = () => { if (!press && phase !== "load") back(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
     /** No menu under a finger that rests, no selection. */
     const onMenu = (e: Event) => e.preventDefault();
 
@@ -305,6 +302,7 @@ export default function Glass(props: SpaceProps) {
     leatherEl.addEventListener("pointerleave", onLeatherOut);
     leatherEl.addEventListener("pointercancel", onLeatherOut);
     el.addEventListener("contextmenu", onMenu);
+    window.addEventListener("keydown", onKey);
 
     // ---------- THE BREATH OF THE VISITOR ----------
     const reach = () => clamp(Math.min(layout.pane.w, layout.pane.h) * 0.47, 112, 290);
@@ -312,9 +310,14 @@ export default function Glass(props: SpaceProps) {
       const p = press;
       const give = (x: number, y: number, r: number, rate: number, gentle: boolean) => {
         const b = { x, y, rx: r, ry: r * 0.86, rate };
-        surface!.blow({ side: "mine", gentle, ...b });
+        surface!.blow({ gentle, ...b });
         water.blow(b, dt);
       };
+      if (p) {
+        const r = reach() * 1.3;
+        surface!.keep(p.x, p.y, r);
+        water.keep(p.x, p.y, r);
+      }
       if (p && !p.writes) {
         const t = now - p.since;
         if (t > HEARD_S && !p.heard) { p.heard = true; sound.breathe(); }
@@ -325,8 +328,8 @@ export default function Glass(props: SpaceProps) {
         }
       } else if (p) {
         // Writing on clear glass would not show: the breath comes along.
-        const thin = 1 - smooth(0.25, 0.6, water.fogAt(p.x, p.y));
-        if (thin > 0) give(p.x, p.y, 118, 1.7 * thin, true);
+        const thin = 1 - smooth(0.35, 0.8, water.fogAt(p.x, p.y));
+        if (thin > 0) give(p.x, p.y, 138, 1.5 * thin, true);
       } else if (puff) {
         if (now > puff.until) puff = null;
         else give(puff.x, puff.y, puff.r, puff.rate, true);
@@ -363,20 +366,10 @@ export default function Glass(props: SpaceProps) {
       clock += dt;
       const now = clock;
       const t = performance.now() - since;
-      const { w, h } = layout.pane;
 
       if (phase === "near") {
         if (!direct && !reduced) far = ease(clamp((t - TAKEOVER_MS) / NEAR_MS, 0, 1));
-        // Nobody comes this close to a window without breathing on it.
-        if (!arrived && far > 0.93) {
-          arrived = true;
-          puff = { x: w * 0.5, y: h * 0.7, r: reach() * 1.1, until: now + 1.1, rate: 0.4 };
-          sound.breathe();
-        }
-        if (t > (direct || reduced ? 700 : NEAR_MS * 0.86 + TAKEOVER_MS)) {
-          her = new Her(memory, surface!, water, sound, now);
-          phase = "here";
-        }
+        if (t > (direct || reduced ? 700 : NEAR_MS * 0.86 + TAKEOVER_MS)) phase = "here";
       } else if (phase === "here" && far < 1) far = ease(clamp((t - TAKEOVER_MS) / NEAR_MS, 0, 1));
       else if (phase === "back") {
         const k = clamp(t / (reduced ? FADE_MS : BACK_MS), 0, 1);
@@ -385,15 +378,22 @@ export default function Glass(props: SpaceProps) {
       }
 
       breathe(now, dt);
-      her?.step(now, dt, layout);
       water.step(dt, surface!, now);
       if (press) {
         // A finger that waits makes no sound.
         if (now - press.at > 0.05) press.speed *= Math.exp(-dt * 16);
-        sound.finger("mine", press.writes ? press.speed : 0);
+        sound.finger(press.writes ? press.speed : 0);
       }
       surface!.step(dt);
       if (phase === "here") pace(passed);
+
+      // ---------- SHE BREATHES ----------
+      const puffs = breathing(Date.now() / 1000);
+      const newest = puffs[puffs.length - 1];
+      if (newest && newest.n !== heardHer && phase !== "back") {
+        heardHer = newest.n;
+        if (newest.age < 0.25) sound.exhale(newest);
+      }
 
       // ---------- WHERE THE EYES ARE ----------
       const k = 1 - Math.exp(-dt * 2.4);
@@ -402,11 +402,6 @@ export default function Glass(props: SpaceProps) {
         const my = mouse.seen ? (mouse.y / layout.h) * 2 - 1 : 0.5 * Math.sin(now * 0.17 + 1);
         eye.x += (-mx * 5 - eye.x) * k;
         eye.y += (-my * 4 - eye.y) * k;
-        // She comes a little towards whoever is touching the glass.
-        lean.tx = press ? (press.x / w - 0.5) * 20 : her?.writing ? (her.tip.x / w - 0.5) * 12 : 0;
-        lean.ty = press ? (press.y / h - 0.5) * 12 : 0;
-        lean.x += (lean.tx + 2.6 * Math.sin(now * 0.31) - lean.x) * k * 0.45;
-        lean.y += (lean.ty + 1.8 * Math.sin(now * 0.43 + 2) - lean.y) * k * 0.45;
       }
       const near = press ? 1 : mouse.over && phase === "here" ? 0.75 : 0;
       mine.on += (near - mine.on) * (1 - Math.exp(-dt * 10));
@@ -414,18 +409,10 @@ export default function Glass(props: SpaceProps) {
       else if (mouse.seen && mouse.over) { mine.x = mouse.x - layout.pane.x; mine.y = mouse.y - layout.pane.y; }
       warm += ((onLeather && phase === "here" ? 1 : 0) - warm) * (1 - Math.exp(-dt * 7));
 
-      const look: Look = {
-        ...approach(layout, pictureNow.current(), PICTURE_W, far),
-        close: far >= 1 ? 1 : smooth(0.34, 0.9, far),
-        shift: eye,
-        lean,
-        chest: reduced ? 0 : her?.chest ?? 0,
-        lids: her?.lids ?? 0,
-        tip: her?.tip ?? { x: 0, y: 0, on: 0 },
-        mine,
-        drops: water.drops,
-        warm,
-      };
+      const seen = approach(layout, pictureNow.current(), PICTURE_W, far);
+      seen.face.x += eye.x * far;
+      seen.face.y += eye.y * far;
+      const look: Look = { ...seen, far, puffs, mine, drops: water.drops, warm };
       surface!.draw(look);
       if (first) { first = false; el.dataset.ready = "1"; }
     };
@@ -435,7 +422,6 @@ export default function Glass(props: SpaceProps) {
       last = performance.now();
       if (document.hidden) {
         lift(false);
-        sound.finger("hers", 0);
       } else if (!gone && phase !== "load") raf = requestAnimationFrame(frame);
     };
     const onSize = () => { if (surface) fit(); };
@@ -453,6 +439,7 @@ export default function Glass(props: SpaceProps) {
       surface?.dispose();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("resize", onSize);
+      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);

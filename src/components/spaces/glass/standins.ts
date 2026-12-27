@@ -1,18 +1,19 @@
+import { GLASS } from "@/components/hub/geometry";
+
 /**
  * Every picture of the glass, behind one function: `pictures()`.
  *
- * They are stand-ins, drawn here in code from the hub picture and from noise.
- * To use real renders, return the loaded files from `pictures()` instead, with
- * the same sizes and the same meaning. Nothing else has to change.
+ * She is a piece of the hub picture, pixel by pixel, and is never painted over.
+ * The rest (leather, droplets, noise) is drawn here in code.
  */
 
 export type Pictures = {
-  /** Her face, eyes open. Colour, sRGB, black around it. FACE says where it is. */
-  open: TexImageSource & CanvasImageSource;
-  /** The same picture with the eyes closed. */
-  shut: TexImageSource & CanvasImageSource;
-  /** `open`, far out of focus: what fog lets through. */
-  veiled: TexImageSource & CanvasImageSource;
+  /** Her, as she is in the hub picture. FACE says where that is. */
+  face: HTMLImageElement;
+  /** What of that belongs to whom, see paintMask. */
+  mask: ImageData;
+  /** Her, far out of focus, VEILED times brighter. */
+  veiled: ImageData;
   /** Tile. Red: height. Green: how worn, so how pale. */
   leather: TexImageSource & CanvasImageSource;
   /** Tile of droplets. Red, green: slope. Blue: height. Alpha: when it appears. */
@@ -21,16 +22,14 @@ export type Pictures = {
   noise: ImageData;
 };
 
-/** The part of carsnew.png the face pictures show, in its own pixels. */
-export const FACE = { x: 1101, y: 385, w: 400, h: 410 };
+/** The part of carsnew.png in face.webp, in the picture's own pixels. */
+export const FACE = { x: 1170, y: 392, w: 324, h: 476 };
+export const FACE_SRC = "/next/image/spaces/glass/face.webp";
 /** The middle of her face and its height, in the same pixels. */
-export const FACE_CENTRE = { x: 1301, y: 590 };
-export const FACE_HEIGHT = 300;
-
-const OUT_W = 400;
-const OUT_H = 410;
-const PICTURE_W = 2127;
-const PICTURE_H = 1619;
+export const FACE_CENTRE = { x: 1303, y: 590 };
+export const FACE_HEIGHT = 285;
+export const EYES = [{ x: 1263, y: 596 }, { x: 1338, y: 595 }];
+export const VEILED = 4;
 
 type Plane = Float32Array;
 
@@ -88,145 +87,49 @@ function blur(src: Plane, w: number, h: number, sigma: number, wrap = false): Pl
 }
 
 /**
- * What the hub picture leaves in the dark around her: long hair parted in the
- * middle, a neck, the start of the shoulders. Hardly there, but without it her
- * face is an egg on black, a mask. With it she is somebody.
+ * Where the opening in the desk is, seen in the crop. Red: everything that is
+ * not behind the glass (leather, chair). Green: what is behind it. Blue: only
+ * her, once the room around her has gone into the dark.
  */
-function paintHair(w: number, h: number, u: number): Plane {
-  const roll = dice(41);
-  const strand = blur(Float32Array.from({ length: 512 }, () => roll()), 512, 1, 1.1, true);
-  const lock = blur(Float32Array.from({ length: 512 }, () => roll()), 512, 1, 6, true);
-  const pick = (p: Plane, v: number) => {
-    const i = Math.floor(v);
-    return p[i & 511] + (p[(i + 1) & 511] - p[i & 511]) * (v - i);
-  };
-  const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const Y = y / u + FACE.y;
-    const down = clamp((Y - 418) / 330, 0, 1.2);
-    // The outline of the head, then of the hair on the shoulders.
-    const wide = Y < 418 ? 0 : 112 * Math.min(1, down * 2.6) ** 0.5 + 26 * step(0.45, 1.1, down);
-    for (let x = 0; x < w; x++) {
-      const X = x / u + FACE.x;
-      const s = X - 1298 - 3 * Math.sin(Y / 60);
-      const a = Math.abs(s) / Math.max(wide, 1);
-      let v = 0;
-      if (a < 1.12) {
-        // Strands follow the outline, so one number across them is enough.
-        const id = a * 58 + (s < 0 ? 240 : 0) + 1.6 * Math.sin(Y / 47 + a * 3);
-        const crown = Math.exp(-(((Y - 505 + 60 * a * a) / 46) ** 2));
-        const shine = 0.0016 + 0.0052 * crown + 0.0016 * step(620, 780, Y);
-        const light = s < 0 ? 1.15 : 0.62;
-        v = shine * light * (0.35 + 1.7 * (pick(strand, id * 4) - 0.32) + 1.5 * (pick(lock, id * 4) - 0.4));
-        v = Math.max(0, v) * step(1.12, 0.8, a);
-      }
-      // A neck in the shadow of the chin, between the two falls of hair.
-      const neck = step(56, 34, Math.abs(X - 1303) - 10 * step(770, 800, Y)) * step(728, 756, Y);
-      v += (0.0105 * (1 - 0.25 * (X - 1303) / 40) * step(740, 800, Y) + 0.0035 - v) * neck;
-      out[y * w + x] = v;
-    }
+export function paintMask(w: number, h: number, outline: readonly (readonly [number, number])[]) {
+  const { canvas, ctx } = sheet(w, h);
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  for (const [x, y] of outline) ctx.lineTo(((x - FACE.x) / FACE.w) * w, ((y - FACE.y) / FACE.h) * h);
+  ctx.closePath();
+  ctx.fill();
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  canvas.width = 0;
+  const hole = Float32Array.from({ length: w * h }, (_, i) => rgba[i * 4 + 3] / 255);
+  const edge = blur(hole, w, h, 1);
+  const deep = blur(hole, w, h, 6);
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const X = (((i % w) + 0.5) / w) * FACE.w + FACE.x;
+    const Y = ((Math.floor(i / w) + 0.5) / h) * FACE.h + FACE.y;
+    // The edge of the chair has a light on it. Its shadow starts above that.
+    const inside = step(0.52, 0.93, deep[i]);
+    // The seam that the glass reflects crosses her, and ends in the dark.
+    const seam = Math.exp(-(((Y - 601 - (X - 1205) * 0.073) / 9) ** 2));
+    const round = Math.hypot((X - 1303) / (104 + 50 * seam), (Y - 594) / 196);
+    out[i * 4] = 255 * (1 - edge[i]);
+    out[i * 4 + 1] = 255 * inside;
+    out[i * 4 + 2] = 255 * inside * step(1.15, 0.6, round) * step(1208, 1236, X);
+    out[i * 4 + 3] = 255;
   }
-  return out;
+  return toData(out, w, h);
 }
 
-/**
- * Her face from the hub picture: the reflection across it, the marks around
- * the mouth and the back of the chair are painted over, then all of it goes a
- * little out of focus. She is calm.
- */
-export function paintFace(rgba: Uint8ClampedArray, w: number, h: number) {
-  const n = w * h;
-  const px = (x: number) => ((x - FACE.x) / FACE.w) * w;
-  const py = (y: number) => ((y - FACE.y) / FACE.h) * h;
-  const u = w / FACE.w;
-  const light = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    // Green and blue only: red is where the marks are.
-    light[i] = toLinear(rgba[i * 4 + 1] / 255) * 0.6 + toLinear(rgba[i * 4 + 2] / 255) * 0.4;
+/** Her, far out of focus: what fog lets through. */
+export function paintVeiled(rgba: Uint8ClampedArray, mask: Uint8ClampedArray, w: number, h: number) {
+  const out = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let c = 0; c < 3; c++) {
+    const plane = Float32Array.from({ length: w * h }, (_, i) => toLinear(rgba[i * 4 + c] / 255) * (mask[i * 4 + 2] / 255));
+    const soft = blur(plane, w, h, (11 * w) / FACE.w);
+    // Stored brighter, or eight bits would not be enough down there.
+    for (let i = 0; i < w * h; i++) out[i * 4 + c] = toSrgb(soft[i] * VEILED);
   }
-
-  /** Well inside the face, away from the hair along its edges. */
-  const core = (X: number, Y: number) => step(1, 0.74, Math.hypot((X - 1303) / 72, (Y - 622) / 96));
-
-  const cheek = 0.031;
-  const base = new Float32Array(n);
-  const lips = new Float32Array(n);
-  const hair = paintHair(w, h, u);
-  for (let y = 0; y < h; y++) {
-    const Y = y / u + FACE.y;
-    for (let x = 0; x < w; x++) {
-      const X = x / u + FACE.x;
-      const i = y * w + x;
-      // The painted half: a jaw, lit from the left like the rest of the face.
-      const half = 66 * Math.max(0, 1 - Math.max(0, (Y - 604) / 146) ** 2.5) ** 0.5;
-      const side = (X - 1301) / Math.max(half, 1);
-      let skin = (half < 3 ? 0 : cheek) * step(1.02, 0.62, Math.abs(side)) * (0.92 - 0.2 * side);
-      skin *= 1 - 0.45 * step(700, 752, Y);
-      skin *= 1 - 0.3 * Math.exp(-(((X - 1303) / 17) ** 2) - ((Y - 716.5) / 3.4) ** 2);
-      skin *= 1 - 0.22 * Math.exp(-(((X - 1303) / 5) ** 2) - ((Y - 690) / 7) ** 2);
-      const bow = 703 - 1.1 * Math.cos((X - 1303) / 6) - ((X - 1303) / 22) ** 2 * 2.1;
-      const mouth = step(27, 15, Math.abs(X - 1303)) * Math.exp(-(((Y - bow) / 5.8) ** 2));
-      skin *= 1 - 0.36 * mouth;
-      skin *= 1 - 0.5 * step(23, 15, Math.abs(X - 1303)) * Math.exp(-(((Y - bow) / 1.3) ** 2));
-      lips[i] = mouth;
-
-      // The real half fades into it below the cheekbones.
-      const low = step(640, 682, Y + Math.abs(X - 1303) * 0.25);
-      const inside = step(1.1, 0.9, Math.hypot((X - 1301) / 76, Math.min(0, Y - 600) / 168));
-      // Shadows come up: blurred, a deep eye or nostril is a hole.
-      const deep = Math.min(light[i], 0.026);
-      const lifted = light[i] + (0.026 * (deep / 0.026) ** 0.5 - deep) * core(X, Y);
-      const real = lifted * inside * step(0.003, 0.011, lifted);
-      base[i] = Math.max(hair[i], real * (1 - low) + skin * low);
-    }
-  }
-  // The seam reflected in the glass crosses under the eyes. Take it away.
-  for (let x = 0; x < w; x++) {
-    const X = x / u + FACE.x;
-    const line = py(601 + (X - 1205) * 0.073);
-    for (let k = -4; k <= 4; k++) {
-      const y = Math.round(line + k);
-      const t = (k + 5) / 10;
-      const a = base[(Math.round(line) - 6) * w + x];
-      const b = base[(Math.round(line) + 6) * w + x];
-      base[y * w + x] = Math.min(base[y * w + x], a + (b - a) * t);
-    }
-  }
-
-  // Lids: the skin of the brow comes down, and a line of lashes under it.
-  const shut = Float32Array.from(base);
-  for (const ex of [1268, 1340]) {
-    for (let y = Math.floor(py(580)); y < py(612); y++) {
-      const Y = y / u + FACE.y;
-      for (let x = Math.floor(px(ex - 26)); x < px(ex + 26); x++) {
-        const X = x / u + FACE.x;
-        const i = y * w + x;
-        const d = Math.hypot((X - ex) / 23, (Y - 596) / 12);
-        const lid = 0.02 * (1 - 0.35 * ((X - ex) / 22) ** 2);
-        const lash = Math.exp(-(((Y - (602 - 3.2 * ((X - ex) / 20) ** 2)) / 1.5) ** 2)) * step(22, 13, Math.abs(X - ex));
-        shut[i] += (lid * (1 - 0.72 * lash) - shut[i]) * step(1, 0.55, d);
-      }
-    }
-  }
-
-  const near = 1.5 * u;
-  const colour = (plane: Plane, sigma: number, gain: number) => {
-    const l = blur(plane, w, h, sigma);
-    const m = blur(lips, w, h, sigma);
-    const out = new Uint8ClampedArray(n * 4);
-    for (let i = 0; i < n; i++) {
-      const X = ((i % w) + 0.5) / u + FACE.x;
-      const Y = (Math.floor(i / w) + 0.5) / u + FACE.y;
-      const edge = step(0, 60, Math.min(X - FACE.x, FACE.x + FACE.w - X, Y - FACE.y, FACE.y + FACE.h - Y));
-      const v = l[i] * gain * edge;
-      out[i * 4] = toSrgb(v * (0.85 + 0.22 * m[i]));
-      out[i * 4 + 1] = toSrgb(v * (1 - 0.1 * m[i]));
-      out[i * 4 + 2] = toSrgb(v * 1.12);
-      out[i * 4 + 3] = 255;
-    }
-    return out;
-  };
-  return { open: colour(base, near, 5), shut: colour(shut, near, 5), veiled: colour(base, 15 * u, 5.6) };
+  return toData(out, w, h);
 }
 
 /** Leather: pores, a few creases, wear on what stands out. */
@@ -287,12 +190,12 @@ export function paintDroplets(size: number) {
   const sx = new Float32Array(n);
   const sy = new Float32Array(n);
   const when = new Float32Array(n).fill(1);
-  const count = Math.round(n / 17);
+  const count = Math.round(n / 9);
   for (let k = 0; k < count; k++) {
-    const r = 0.9 + 2.6 * roll() ** 4;
+    const r = 0.75 + 1.7 * roll() ** 4;
     const x0 = roll() * size;
     const y0 = roll() * size;
-    const at = 0.06 + 0.8 * roll();
+    const at = 0.15 + 0.72 * roll();
     const R = Math.ceil(r);
     const mid = (Math.floor(y0) % size) * size + (Math.floor(x0) % size);
     if (height[mid] > 0) continue;
@@ -359,24 +262,21 @@ function toData(data: Uint8ClampedArray, w: number, h: number) {
 
 export const TILE = { leather: 256, droplets: 512, noise: 128 };
 
-/** All of them. `hub` is the hub picture, loaded at any size. */
-export async function pictures(hub: HTMLImageElement): Promise<Pictures> {
-  const { canvas, ctx } = sheet(OUT_W, OUT_H);
-  const kx = hub.naturalWidth / PICTURE_W;
-  const ky = hub.naturalHeight / PICTURE_H;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(hub, FACE.x * kx, FACE.y * ky, FACE.w * kx, FACE.h * ky, 0, 0, canvas.width, canvas.height);
-  const face = paintFace(ctx.getImageData(0, 0, OUT_W, OUT_H).data, OUT_W, OUT_H);
+/** All of them. `face` is FACE_SRC, loaded. */
+export async function pictures(face: HTMLImageElement): Promise<Pictures> {
+  const { w, h } = FACE;
+  const { ctx } = sheet(w, h);
+  ctx.drawImage(face, 0, 0, w, h);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const mask = paintMask(w, h, GLASS);
+  const veiled = paintVeiled(rgba, mask.data, w, h);
   // The hub is still on screen: let it breathe between two pieces of work.
   const pause = () => new Promise((done) => setTimeout(done, 0));
   await pause();
   const leather = toCanvas(paintLeather(TILE.leather), TILE.leather, TILE.leather);
   await pause();
   return {
-    open: toCanvas(face.open, OUT_W, OUT_H),
-    shut: toCanvas(face.shut, OUT_W, OUT_H),
-    veiled: toCanvas(face.veiled, OUT_W, OUT_H),
-    leather,
+    face, mask, veiled, leather,
     droplets: toData(paintDroplets(TILE.droplets), TILE.droplets, TILE.droplets),
     noise: toData(paintNoise(TILE.noise), TILE.noise, TILE.noise),
   };
