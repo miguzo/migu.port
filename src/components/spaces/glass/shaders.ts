@@ -97,7 +97,7 @@ void main(){
   vec2 d=vLine.zw-vLine.xy; float t=clamp(dot(vP-vLine.xy,d)/max(dot(d,d),1e-4),0.,1.);
   float r=mix(vKind.x,vKind.y,t),s=length(vP-vLine.xy-d*t);
   float m=max(0.,1.-s/(1.7*r)),on=step(.12,m);
-  o=vKind.z<.5?vec4(m,on,0.,0.):vec4(0.,0.,m,on);
+  o=vKind.z<.5?vec4(m,on,0.,0.):vec4(0.,0.,m,on*vKind.w);
 }`;
 
 /** Drops. No two have the same outline, and one that moves is drawn out upwards. */
@@ -225,9 +225,9 @@ vec3 pane(vec2 win,vec2 q,float sd){
   // ---- where it is clear
   float fine=texture(uNoise,p/211.+.41).b-.5;
   float finger=wiped(m.r+(n3.b-.5)*.045-.15*(1.-smoothstep(.10,.80,m.g)))*smoothstep(.02,.68,m.g+fine*.30+(n.b-.5)*.12);
-  // It dries from the sides, so the oldest part, the top, is thin first.
-  float bank=.42*(1.-smoothstep(.05,.72,m.a)),wave=(n2.g-.5)*.05;
-  float ran=smoothstep(.36,.48,m.b+wave-bank)*smoothstep(0.,.16,m.a);
+  // It dries from the sides a little, but mostly it closes: a thin end would be a thorn.
+  float bank=.17*(1.-smoothstep(.05,.72,m.a)),wave=(n2.g-.5)*.05;
+  float ran=smoothstep(.36,.48,m.b+wave-bank)*smoothstep(.02,.62,m.a);
 
   // ---- water
   vec2 e=max(uWaterTexel,vec2(.75)/uPane.zw),px=2.*e*uPane.zw;
@@ -309,6 +309,7 @@ vec3 pane(vec2 win,vec2 q,float sd){
     c*=1.-run*.72*smoothstep(.35,.95,across)*smoothstep(.0,.8,-side);
     c+=vec3(.0085,.0100,.0106)*room*run*(1.-.75*across)*(.35+1.1*along);
     c+=vec3(.030,.034,.036)*room*run*smoothstep(.15,.75,across)*smoothstep(.0,.9,side);
+    rest*=max(1.,uDpr*.75);
     float line=smoothstep(.1,1.,rest)*(1.-smoothstep(1.3,2.7,rest))*smoothstep(.45,.9,side);
     c+=vec3(.30,.325,.33)*room*run*line*(.12+1.1*smoothstep(.30,.75,along));
   }

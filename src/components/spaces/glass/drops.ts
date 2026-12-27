@@ -5,7 +5,7 @@ import { DRY_S, HOLD_S, MAX_DROPS, OLD_BREATH } from "./surface";
 const CELL = 26;
 /** Where water has run, in small ones. */
 const TRACK = 4;
-/** A track pulls the next drop in for this long. */
+/** A track stays slippery for this long. */
 const TRACK_S = 14;
 /** Water per pixel of fog that a finger wipes, as the cube of a drop's radius. */
 const WATER = 3.7;
@@ -66,6 +66,8 @@ export class Water {
   private size = { w: 1, h: 1 };
   /** On a large window drops are larger, or they are only scratches. */
   private big = 1;
+  /** On a small one runs are thinner, or they hide what is behind. */
+  private slim = 1;
   private worn: Layout["worn"] = [];
   private beads: Bead[] = [];
   /** Water in front of the finger, and the way to the next bead. */
@@ -80,6 +82,7 @@ export class Water {
 
   resize(w: number, h: number, move: Move, worn: Layout["worn"]) {
     this.big = clamp(Math.min(w, h) / 440, 1, 1.45);
+    this.slim = 0.6 + 0.4 * clamp((this.big - 1) / 0.45, 0, 1);
     this.worn = worn;
     const carry = (from: Float32Array, cell: number, cols: number, rows: number, c1: number, r1: number) =>
       Float32Array.from({ length: c1 * r1 }, (_, i) => {
@@ -157,7 +160,7 @@ export class Water {
       slant += ((patch(3.1, y / (19 * big)) - 0.5) * 1.8 + (patch(8.7, y / 9) - 0.5) * 0.6 - slant) * 0.35;
       const gone = (y - top) / (end - top);
       const r1 = big * (0.8 + 1.3 * gone + 2.6 * patch(5.3, y / 17) ** 2);
-      surface.mark("run", x, y, r0, x + slant * 3, y + 3, r1);
+      surface.mark("run", x, y, r0, x + slant * 3, y + 3, r1, smooth(0, 0.3, gone));
       x += slant * 3;
       y += 3;
       r0 = r1;
@@ -256,7 +259,7 @@ export class Water {
     let want = 0;
     if (weight > 0 && now > d.wait) {
       const slip = 0.35 + 1.3 * patch(d.seed * 90, d.y / 17) ** 2;
-      want = Math.min(this.still ? 20 : 95, (5 + 40 * weight ** 0.75) * slip * (1 + 0.5 * wet));
+      want = Math.min(this.still ? 20 : 95, (5 + 40 * weight ** 0.75) * slip * (0.55 + 0.95 * hash(d.seed, 3.7)) * (1 + 0.5 * wet));
       if (this.still) want = Math.min(want, 20);
     }
     const before = d.v;
@@ -274,21 +277,19 @@ export class Water {
     const y = d.y;
     const dy = d.v * dt;
     if (!d.ran) this.onDrop(d.x);
-    // It leans towards a track that is already wet, otherwise it wanders.
-    const reach = d.r + 5;
-    const left = this.trackAt(d.x - reach, d.y + reach);
-    const right = this.trackAt(d.x + reach, d.y + reach);
-    const lean = clamp((right - left) * 0.9, -0.7, 0.7) + ((patch(d.seed * 70, d.y / 26) - 0.5) * 0.9 + (patch(d.seed * 30, d.y / 8) - 0.5) * 0.7) * (1 - 0.75 * wet);
-    d.slant += (lean + this.pull(d) - d.slant) * (1 - Math.exp(-dy / 7));
+    // Straight down, but for small hesitations. It knows nothing of the others.
+    const lean = (patch(d.seed * 70, d.y / 31) - 0.5) * 0.34 + (patch(d.seed * 30, d.y / 9) - 0.5) * 0.3;
+    d.slant += (lean * (1 - 0.6 * wet) - d.slant) * (1 - Math.exp(-dy / 7));
     d.y += dy;
     d.x = clamp(d.x + dy * d.slant, d.r, this.size.w - d.r);
     d.ran += dy;
 
     // Where it was slow the track is wide, where it slipped it is thin. It is
-    // never as wide as the drop at its foot, and begins as a thread.
+    // never as wide as the drop at its foot.
     const wide = d.r * (1 - 0.3 * clamp(d.v / 80, 0, 1)) * (0.4 + 0.42 * patch(d.seed * 50, d.y / 23) + 0.14 * patch(d.seed * 20, d.y / 9))
-      * (0.4 + 0.6 * smooth(0, 16 + 30 * d.seed, d.ran)) * this.spread(d);
-    surface.mark("run", x, y, d.wide || wide, d.x, d.y, wide);
+      * (0.7 + 0.3 * smooth(0, 30, d.ran)) * this.slim * this.spread(d);
+    // The top is only a film: it comes out of the fog without an end.
+    surface.mark("run", x, y, d.wide || wide, d.x, d.y, wide, Math.min(1, d.ran / ((70 + 50 * d.seed) * this.big)));
     d.wide = wide;
     const i = Math.floor(d.x / TRACK);
     const j = Math.floor(d.y / TRACK);
@@ -307,32 +308,13 @@ export class Water {
     }
   }
 
-  /**
-   * Glass that water has run down for years is worn there, and takes the next
-   * drop that comes near. It is the glass that does it, whatever was written.
-   */
-  private pull(d: Bead) {
-    let best = 0;
-    let most = 0;
-    for (const p of this.worn) {
-      const down = p.y - d.y;
-      if (down < -12 || down > 190) continue;
-      const dx = p.x - d.x;
-      const near = 1 - smooth(34, 62, Math.abs(dx) / this.big);
-      if (near <= most) continue;
-      most = near;
-      best = clamp(dx / Math.max(26, down * 0.8), -0.75, 0.75) * near;
-    }
-    return best;
-  }
-
-  /** And there it wets the glass more: the run is wider. */
+  /** Over her eyes a run is a little wider. It does not go there for that. */
   private spread(d: Bead) {
     let most = 0;
     for (const p of this.worn) {
       most = Math.max(most, (1 - smooth(10, 26, Math.abs(p.x - d.x))) * (1 - smooth(6, 90, Math.abs(p.y - d.y))));
     }
-    return 1 + 0.6 * most;
+    return 1 + 0.3 * most;
   }
 
   /** Two that touch are one. The larger, or the lower, takes the other in. */

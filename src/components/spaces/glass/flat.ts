@@ -227,7 +227,7 @@ export class FlatGlass implements Surface {
 
   keep(x: number, y: number, r: number) { this.hand = { x, y, r }; }
 
-  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
+  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full = 1) {
     this.stale = true;
     if (by === "finger") {
       this.lines.push({ x0, y0, x1, y1, r: (r0 + r1) / 2, on: 1 });
@@ -243,7 +243,10 @@ export class FlatGlass implements Surface {
     c.beginPath();
     c.moveTo(x0, y0);
     c.lineTo(x1, y1 + 0.01);
+    // Short pieces lie over each other: each gives only its part.
+    c.globalAlpha = 1 - (1 - Math.min(full, 0.999)) ** Math.min(1, Math.hypot(x1 - x0, y1 - y0) / (r0 + r1));
     c.stroke();
+    c.globalAlpha = 1;
   }
 
   /** Every cell in an ellipse with a ragged edge. */

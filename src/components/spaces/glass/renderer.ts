@@ -252,8 +252,8 @@ export class GlassRenderer implements Surface {
 
   keep(x: number, y: number, r: number) { this.hand = { x, y, r }; }
 
-  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
-    this.marks.push(x0, y0, x1, y1, r0, r1, by === "finger" ? 0 : 1, 0);
+  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full = 1) {
+    this.marks.push(x0, y0, x1, y1, r0, r1, by === "finger" ? 0 : 1, full);
   }
 
   /** Many small things into one texture. */

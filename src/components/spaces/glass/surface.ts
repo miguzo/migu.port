@@ -11,7 +11,7 @@ export type Layout = {
   face: { x: number; y: number; scale: number };
   /** A finger's width depends on the hand, not much on the screen. */
   finger: number;
-  /** Two places on the glass where water has always gone down. */
+  /** On the glass, in front of her eyes. */
   worn: { x: number; y: number }[];
 };
 
@@ -62,7 +62,8 @@ export interface Surface {
   blow(b: Blow): void;
   /** A hand close to the glass keeps the fog around it from drying. */
   keep(x: number, y: number, r: number): void;
-  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): void;
+  /** `full`: 0 to 1, how much of the fog a run takes away. */
+  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full?: number): void;
   step(dt: number): void;
   draw(look: Look): void;
   dispose(): void;
