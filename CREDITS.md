@@ -113,3 +113,35 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | aporee_66563_76969 | Korsgatan 4, 621 57 Visby, Sverige - Visby harbour - open window during snow storm | nielsen.jesp | Public Domain Mark 1.0 | https://archive.org/details/aporee_66563_76969 |
 
 <!-- sound:end -->
+
+<!-- pictures:start -->
+## Pictures
+
+`public/next/image/spaces/floor/` is rendered in Blender for this site. The room in
+the box is the hub picture itself. The tiles, the poster, the note and the face on
+the floor are cut from it. The plan, the street behind the window, the lamp cord
+and the room are made for the site.
+
+The other things on the floor are from Poly Haven, CC0 1.0. No credit is
+required. They are named because they did the work.
+
+| What | Asset | By |
+|---|---|---|
+| Cup and saucer | [Tea Set 01](https://polyhaven.com/a/tea_set_01) | James Ray Cock, Rico Cilliers, Jurita Burger |
+| Croissant | [Croissant](https://polyhaven.com/a/croissant) | Greg Zaal, Dario Barresi |
+| Duck | [Rubber Duck Toy](https://polyhaven.com/a/rubber_duck_toy) | Plat251 |
+| Cutting board | [Wooden Cutting Board](https://polyhaven.com/a/wooden_cutting_board) | Kuutti Siitonen |
+| Measuring tape | [Measuring Tape 01](https://polyhaven.com/a/measuring_tape_01) | Kuutti Siitonen |
+| Pot of black resin | [Pot Enamel 01](https://polyhaven.com/a/pot_enamel_01) | Kuutti Siitonen |
+| Chair | [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01) | Kuutti Siitonen |
+| Pliers | [Pliers](https://polyhaven.com/a/pliers) | PierreB3D |
+| Screwdriver | [Flathead Screwdriver](https://polyhaven.com/a/flathead_screwdriver) | Dylan Detwiller |
+| Pencil | [Stationery Supplies](https://polyhaven.com/a/stationery_supplies) | Mateusz Sadek |
+| Roll of tape | [Medical Tape](https://polyhaven.com/a/medical_tape) | Miroslav Turura |
+| Cardboard box | [Cardboard Box 01](https://polyhaven.com/a/cardboard_box_01) | Rahul Chaudhary |
+| Crate | [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01) | James Ray Cock |
+| Boots | [Rubber Boots](https://polyhaven.com/a/rubber_boots) | L |
+| Floor | [Old Wood Floor](https://polyhaven.com/a/old_wood_floor) | Guillaume Monsergent |
+| Box wood | [Plywood](https://polyhaven.com/a/plywood) | Rob Tuytel |
+| Walls | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
+<!-- pictures:end -->

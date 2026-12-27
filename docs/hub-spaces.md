@@ -1,6 +1,7 @@
 # Hub spaces
 
-Branch `hub-spaces`, December 2026.
+Branch `hub-spaces`, December 2026. This is the vision. Only the floor opens so far.
+What is built and what is not is in `HANDOFF.md`.
 
 ## The idea
 
