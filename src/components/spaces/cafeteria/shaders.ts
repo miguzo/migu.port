@@ -160,7 +160,7 @@ void main(){
     vec3 far=wall(P+uClose*vec2(1.1*mid+.7*fine,1.1*(n1.a*2.-1.)+.7*(n2.a*2.-1.)),tear);
     if(uClose>0.){
       float e1=13.+30.*(n1.r-.5)+4.*mid+3.*fine,e2=max(e1+5.,31.+58.*(n1.g-.5)+7.*mid+3.*fine);
-      float fibre=.78+.44*n2.a,front=mix(1.,.042,uClose);
+      float fibre=.78+.44*n2.a,front=mix(1.,.034,uClose);
       vec3 behind=uBehind*(1.+1.4*push);
       // White paper, then card, then the poster: what is left in the hub.
       vec3 a0=vec3(.80,.775,.70)*fibre,a1=vec3(.33,.27,.20)*fibre;
