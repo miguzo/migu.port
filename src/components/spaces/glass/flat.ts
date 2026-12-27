@@ -1,5 +1,5 @@
 import { FACE, FACE_CENTRE, TILE, type Pictures } from "./standins";
-import { FOG_S, type Blow, type Layout, type Look, type Side, type Surface } from "./surface";
+import { FOG_S, type Blow, type Layout, type Look, type Move, type Side, type Surface } from "./surface";
 
 /**
  * The glass without WebGL 2: fog as a small grid of numbers, lines cut out of it
@@ -96,7 +96,7 @@ export class FlatGlass implements Surface {
     return this.art.noise.data[((Math.floor(y) & (n - 1)) * n + (Math.floor(x) & (n - 1))) * 4 + c] / 255;
   }
 
-  resize(layout: Layout, dpr: number) {
+  resize(layout: Layout, dpr: number, _texels?: number, move: Move = { x: 0, y: 0, s: 1 }) {
     const old = this.layout as Layout | undefined;
     const { cols, rows } = this;
     this.layout = layout;
@@ -105,26 +105,36 @@ export class FlatGlass implements Surface {
     this.canvas.height = Math.round(layout.h * this.dpr);
     this.cols = Math.ceil(layout.pane.w / CELL);
     this.rows = Math.ceil(layout.pane.h / CELL);
-    const kx = old ? layout.pane.w / old.pane.w : 1;
-    const ky = old ? layout.pane.h / old.pane.h : 1;
+    const { x: mx, y: my, s } = move;
+    const go = (l: { x: number; y: number }) => { l.x = l.x * s + mx; l.y = l.y * s + my; };
     for (const half of [this.mine, this.hers]) {
       const from = half.fog;
       half.fog = Float32Array.from({ length: this.cols * this.rows }, (_, i) => {
         const x = i % this.cols;
         const y = Math.floor(i / this.cols);
-        if (old) return from[Math.floor((y / this.rows) * rows) * cols + Math.floor((x / this.cols) * cols)] ?? 0;
+        if (old) {
+          const X = Math.floor((x * CELL - mx) / s / CELL);
+          const Y = Math.floor((y * CELL - my) / s / CELL);
+          return X < 0 || Y < 0 || X >= cols || Y >= rows ? 0 : from[Y * cols + X];
+        }
         if (half === this.hers) return 0;
         const d = Math.min(x, y, this.cols - 1 - x, this.rows - 1 - y) * CELL;
-        return 0.72 * step(64, -6, d + (this.noise(x * 2.4, y * 2.4, 0) - 0.5) * 90);
+        return 0.72 * step(92, -14, d + (this.noise(x * 2.4, y * 2.4, 0) - 0.5) * 84);
       });
-      for (const l of half.lines) { l.x0 *= kx; l.x1 *= kx; l.y0 *= ky; l.y1 *= ky; }
+      for (const l of half.lines) {
+        l.x0 = l.x0 * s + mx;
+        l.x1 = l.x1 * s + mx;
+        l.y0 = l.y0 * s + my;
+        l.y1 = l.y1 * s + my;
+        l.r *= s;
+      }
       half.small.width = this.cols;
       half.small.height = this.rows;
       half.layer.width = Math.round(layout.pane.w * this.dpr);
       half.layer.height = Math.round(layout.pane.h * this.dpr);
       half.stale = true;
     }
-    for (const b of this.beads) { b.x *= kx; b.y *= ky; }
+    this.beads.forEach(go);
     this.leather();
   }
 
@@ -201,7 +211,7 @@ export class FlatGlass implements Surface {
       for (let x = Math.max(0, Math.floor((b.x - b.rx * 1.2) / CELL)); x <= x1; x++) {
         const d = Math.hypot((x * CELL - b.x) / b.rx, (y * CELL - b.y) / b.ry)
           + (this.noise(x * 2.4 + shift, y * 2.4, 0) - 0.5) * 0.36 + (this.noise(x * 2.4, y * 2.4 + shift, 1) - 0.5) * 0.22;
-        if (d < 1.04) each(y * cols + x, 1 - step(0.42, 1.04, d));
+        if (d < 1.12) each(y * cols + x, 1 - step(0.18, 1.12, d));
       }
     }
   }
@@ -239,7 +249,7 @@ export class FlatGlass implements Surface {
         // The middle lasts, the edges go.
         const near = (fog[y * cols + Math.max(0, x - 3)] + fog[y * cols + Math.min(cols - 1, x + 3)]
           + fog[Math.max(0, y - 3) * cols + x] + fog[Math.min(rows - 1, y + 3) * cols + x]) / 4;
-        fog[i] = Math.max(0, fog[i] - (owed * (0.62 + 2.3 * (1 - Math.min(1, near * 1.15)))) / long);
+        fog[i] = Math.max(0, fog[i] - (owed * (0.72 + 0.85 * (1 - Math.min(1, near * 1.15)))) / long);
       }
       for (const l of half.lines) l.on -= owed * 0.022;
       half.lines = half.lines.filter((l) => l.on > 0.04);
@@ -378,7 +388,7 @@ export class FlatGlass implements Surface {
       c.drawImage(this.mine.layer, pane.x, pane.y, pane.w, pane.h);
       for (const b of this.beads) this.water(c, pane.x + b.x, pane.y + b.y, b.r, 0, clamp(b.on * 2, 0, 1));
       for (const d of look.drops) this.water(c, pane.x + d.x, pane.y + d.y, d.r, d.tail, 1);
-      this.point(c, pane.x + look.mine.x, pane.y + look.mine.y, this.layout.finger * 2.2, "150,146,142", look.mine.on * 0.8);
+      this.point(c, pane.x + look.mine.x, pane.y + look.mine.y, this.layout.finger * 2.6, "150,146,142", look.mine.on * 0.8);
       c.restore();
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       const drawFrame = () => c.drawImage(this.frame, look.at.x - face.x * z, look.at.y - face.y * z, w * z, h * z);

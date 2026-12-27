@@ -85,7 +85,8 @@ export class Her {
       path.push({ t: 0.7 + k * 1.3, x: x + 26 - 52 * k, y: y + Math.sin(k * Math.PI) * 12 - 4, r: layout.finger, on: true });
     }
     path.push({ t: 2.5, x: x - 32, y: y + 16, r: layout.finger, on: false });
-    return { kind: "write", fog: { x, y, rx: small, ry: small * 0.8 }, path };
+    const fog = { x, y, rx: small, ry: small * 0.8 };
+    return { kind: "write", fog, clear: fog, path };
   }
 
   step(now: number, dt: number, layout: Layout) {
@@ -114,10 +115,14 @@ export class Her {
         breath = 1.5 - 1.6 * clamp(out / FOG_S, 0, 1);
         const grow = 0.45 + 0.55 * Math.min(1, out / 0.9);
         this.surface.blow({ side: "hers", x: f.x, y: f.y, rx: f.rx * grow, ry: f.ry * grow, rate: 1.05 });
-        // Her warmth clears the visitor's side there, or nobody would see her.
-        const warm = { x: f.x, y: f.y, rx: f.rx * 1.12 * grow, ry: f.ry * 1.12 * grow, rate: 0.95 };
+        // Her warmth goes through the glass and clears the visitor's side.
+        const c = this.answer.clear;
+        const warm = { x: c.x, y: c.y, rx: c.rx * grow, ry: c.ry * grow, rate: 0.95 };
         this.surface.dry(warm);
         this.water.dry(warm, dt);
+      } else if (this.at === "write") {
+        // Her face stays near the glass while she writes, and keeps it white.
+        this.surface.blow({ side: "hers", x: f.x, y: f.y, rx: f.rx, ry: f.ry, rate: 0.14, gentle: true });
       }
       if (this.at === "fog" && out > FINGER_S && this.answer.path.length) {
         this.at = "write";

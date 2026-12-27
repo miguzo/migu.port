@@ -45,7 +45,7 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 /** Slow to leave, slower to arrive: a face against a window. */
-const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
+const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 
 const picture = (src: string) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
@@ -90,6 +90,7 @@ export default function Glass(props: SpaceProps) {
     let gone = false;
     let raf = 0;
     let surface: Surface | null = null;
+    let fitted = false;
     let layout = arrange(window.innerWidth, window.innerHeight);
     const sound = new GlassSound(audio);
     const memory = new Memory();
@@ -105,7 +106,7 @@ export default function Glass(props: SpaceProps) {
     let farFrom = 1;
     let press: Press | null = null;
     /** What is left of a breath after the finger went, or of arriving. */
-    let puff: null | { x: number; y: number; r: number; until: number } = null;
+    let puff: null | { x: number; y: number; r: number; until: number; rate: number } = null;
     let arrived = false;
     let warm = 0;
     let onLeather = false;
@@ -131,15 +132,18 @@ export default function Glass(props: SpaceProps) {
 
     const fit = () => {
       const old = layout.pane;
+      const known = !!surface && fitted;
       layout = arrange(window.innerWidth, window.innerHeight);
       const { x, y, w, h } = layout.pane;
       const q = QUALITY[quality];
-      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels);
-      water.resize(w, h);
-      if (old.w !== w || old.h !== h) {
-        memory.rescale(w / old.w, h / old.h);
+      const move = known && (old.w !== w || old.h !== h) ? memory.carry(old, layout.pane) : undefined;
+      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move);
+      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1 });
+      if (move) {
+        if (press) { press.x = press.x * move.s + move.x; press.y = press.y * move.s + move.y; }
         her?.startOver(clock);
       }
+      fitted = !!surface;
       paneEl.style.transform = `translate(${x}px, ${y}px)`;
       paneEl.style.width = `${w}px`;
       paneEl.style.height = `${h}px`;
@@ -166,6 +170,7 @@ export default function Glass(props: SpaceProps) {
       } catch {
         // No WebGL 2, or not enough of it: the same glass, drawn more simply.
         surface?.dispose();
+        fitted = false;
         surface = new FlatGlass(sheet(), art, hub);
         fit();
       }
@@ -258,6 +263,7 @@ export default function Glass(props: SpaceProps) {
       sound.finger("mine", 0);
       if (p.writes) {
         memory.end();
+        water.lift(p.x, p.y, layout.finger);
         if (real) sound.lift(across(p.x));
       } else if (real) {
         // What a finger leaves when it only rested there.
@@ -266,7 +272,7 @@ export default function Glass(props: SpaceProps) {
         const held = now - p.since;
         if (held < TAP_S) {
           if (!p.heard) sound.breathe();
-          puff = { x: p.x, y: p.y, r: 74, until: now + 0.6 };
+          puff = { x: p.x, y: p.y, r: 90, until: now + 0.6, rate: 1 };
           memory.dot(p.x, p.y, now);
         }
         if (held < BREATH_S * 0.6) setTimeout(() => { if (!press) sound.hush(); }, held < TAP_S ? 420 : 0);
@@ -274,12 +280,14 @@ export default function Glass(props: SpaceProps) {
       her?.listen(now);
     };
     const onUp = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") onLeather = false;
       if (press && e.pointerId === press.id) lift(e.type === "pointerup");
     };
 
+    /** A finger does not hover, and what it touched does not stay lit. */
     const onOver = (e: PointerEvent) => { mouse.over = e.pointerType === "mouse"; };
     const onOut = () => { mouse.over = false; };
-    const onLeatherIn = () => { onLeather = true; };
+    const onLeatherIn = (e: PointerEvent) => { onLeather = e.type === "pointerdown" || e.pointerType === "mouse"; };
     const onLeatherOut = () => { onLeather = false; };
     const onLeatherClick = () => { if (!press && phase !== "load") back(); };
     /** No menu under a finger that rests, no selection. */
@@ -299,7 +307,7 @@ export default function Glass(props: SpaceProps) {
     el.addEventListener("contextmenu", onMenu);
 
     // ---------- THE BREATH OF THE VISITOR ----------
-    const reach = () => clamp(Math.min(layout.pane.w, layout.pane.h) * 0.42, 96, 250);
+    const reach = () => clamp(Math.min(layout.pane.w, layout.pane.h) * 0.47, 112, 290);
     const breathe = (now: number, dt: number) => {
       const p = press;
       const give = (x: number, y: number, r: number, rate: number, gentle: boolean) => {
@@ -313,15 +321,15 @@ export default function Glass(props: SpaceProps) {
         if (t < BREATH_S) {
           // It grows out from the finger. At first it spares what is written.
           const grow = 1 - Math.exp(-t * 1.5);
-          give(p.x, p.y, 44 + (reach() - 44) * grow, 1.25 * (1 - smooth(BREATH_S * 0.7, BREATH_S, t)), t < TAP_S);
+          give(p.x, p.y, 52 + (reach() - 52) * grow, 1.25 * (1 - smooth(BREATH_S * 0.7, BREATH_S, t)), t < TAP_S);
         }
       } else if (p) {
         // Writing on clear glass would not show: the breath comes along.
         const thin = 1 - smooth(0.25, 0.6, water.fogAt(p.x, p.y));
-        if (thin > 0) give(p.x, p.y, 96, 1.7 * thin, true);
+        if (thin > 0) give(p.x, p.y, 118, 1.7 * thin, true);
       } else if (puff) {
         if (now > puff.until) puff = null;
-        else give(puff.x, puff.y, puff.r, 0.85, true);
+        else give(puff.x, puff.y, puff.r, puff.rate, true);
       }
     };
 
@@ -362,7 +370,7 @@ export default function Glass(props: SpaceProps) {
         // Nobody comes this close to a window without breathing on it.
         if (!arrived && far > 0.93) {
           arrived = true;
-          puff = { x: w * 0.5, y: h * 0.7, r: reach() * 0.95, until: now + 1.1 };
+          puff = { x: w * 0.5, y: h * 0.7, r: reach() * 1.1, until: now + 1.1, rate: 0.4 };
           sound.breathe();
         }
         if (t > (direct || reduced ? 700 : NEAR_MS * 0.86 + TAKEOVER_MS)) {
@@ -408,7 +416,7 @@ export default function Glass(props: SpaceProps) {
 
       const look: Look = {
         ...approach(layout, pictureNow.current(), PICTURE_W, far),
-        close: far >= 1 ? 1 : smooth(0.16, 0.8, far),
+        close: far >= 1 ? 1 : smooth(0.34, 0.9, far),
         shift: eye,
         lean,
         chest: reduced ? 0 : her?.chest ?? 0,

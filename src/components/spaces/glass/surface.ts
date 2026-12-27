@@ -16,6 +16,9 @@ export type Layout = {
   finger: number;
 };
 
+/** Where the old glass ends up on the new one: the old point, times s, plus x, y. */
+export type Move = { x: number; y: number; s: number };
+
 /** One moment of breath on one side: an ellipse, and how fast it fogs. */
 export type Blow = {
   side: Side; x: number; y: number; rx: number; ry: number; rate: number;
@@ -51,8 +54,11 @@ export type Look = {
 
 /** What can happen to the glass. WebGL and canvas 2D both do all of it. */
 export interface Surface {
-  /** `texels`: how fine the fog may be. Only the picture on top is always sharp. */
-  resize(layout: Layout, dpr: number, texels?: number): void;
+  /**
+   * `texels`: how fine the fog may be, only the picture on top is always sharp.
+   * `move`: where what was written goes, when the glass has another shape.
+   */
+  resize(layout: Layout, dpr: number, texels?: number, move?: Move): void;
   /** Lasts until the next step. */
   blow(b: Blow): void;
   /** Her warm hand and breath dry the visitor's side, inside this ellipse. */

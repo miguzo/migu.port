@@ -1,9 +1,9 @@
-import type { Blow, Drop, Surface } from "./surface";
+import type { Blow, Drop, Move, Surface } from "./surface";
 import { FOG_S, MAX_DROPS } from "./surface";
 
 const CELL = 26;
 /** Water in one place before it lets go, in pixels of wiped fog. */
-const ENOUGH = 96;
+const ENOUGH = 58;
 /** From the glass touched by a drop to the glass touched by the next one. */
 const REST_S = 2.2;
 
@@ -28,24 +28,26 @@ export class Water {
   private size = { w: 1, h: 1 };
   private running: Running[] = [];
   private rest = 0;
+  /** Water in front of the finger. It is left where the finger leaves. */
+  private carried = 0;
 
   constructor(private still: boolean, private onDrop: (x: number) => void) {}
 
   get drops(): Drop[] { return this.running; }
 
-  resize(w: number, h: number) {
-    const { cols, rows, fog, wet, size } = this;
+  resize(w: number, h: number, move: Move) {
+    const { cols, rows, fog, wet } = this;
     this.cols = Math.ceil(w / CELL);
     this.rows = Math.ceil(h / CELL);
     this.size = { w, h };
     const carry = (from: Float32Array) => Float32Array.from({ length: this.cols * this.rows }, (_, i) => {
-      const x = Math.floor((((i % this.cols) + 0.5) / this.cols) * cols);
-      const y = Math.floor(((Math.floor(i / this.cols) + 0.5) / this.rows) * rows);
-      return from[y * cols + x] ?? 0;
+      const x = Math.floor((((i % this.cols) + 0.5) * CELL - move.x) / move.s / CELL);
+      const y = Math.floor(((Math.floor(i / this.cols) + 0.5) * CELL - move.y) / move.s / CELL);
+      return x < 0 || y < 0 || x >= cols || y >= rows ? 0 : from[y * cols + x];
     });
     this.fog = carry(fog);
     this.wet = carry(wet);
-    for (const d of this.running) { d.x *= w / size.w; d.y *= h / size.h; }
+    for (const d of this.running) { d.x = d.x * move.s + move.x; d.y = d.y * move.s + move.y; }
   }
 
   private at(x: number, y: number) {
@@ -80,8 +82,16 @@ export class Water {
   /** A finger went from a to b and pushed the water under it. */
   wipe(ax: number, ay: number, bx: number, by: number, r: number) {
     const d = Math.hypot(bx - ax, by - ay);
-    const down = by > ay ? 1 : 0.45;
-    this.wet[this.at(bx, by + r)] += d * this.fogAt(bx, by) * down;
+    this.carried += d * this.fogAt(bx, by) * (by > ay ? 0.62 : 0.4);
+    // It holds only so much. The rest stays along the way.
+    const over = Math.max(0, this.carried - 88);
+    this.carried -= over;
+    this.wet[this.at(bx, by + r)] += over;
+  }
+
+  lift(x: number, y: number, r: number) {
+    this.wet[this.at(x, y + r)] += this.carried;
+    this.carried = 0;
   }
 
   step(dt: number, surface: Surface, now: number) {

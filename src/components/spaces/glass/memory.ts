@@ -1,4 +1,5 @@
 import { dice } from "./standins";
+import type { Move } from "./surface";
 
 /** How much of a word she still has, each time she writes. */
 const KEPT = [0.85, 0.6, 0.35, 0.12];
@@ -23,6 +24,8 @@ export type Answer = {
   kind: "write" | "touch" | "breath";
   /** Where her breath has to be, before the finger comes. */
   fog: { x: number; y: number; rx: number; ry: number };
+  /** Where the visitor's side has to be dry, or nobody would see it. */
+  clear: { x: number; y: number; rx: number; ry: number };
   path: Moment[];
 };
 
@@ -114,10 +117,20 @@ export class Memory {
     this.answered = true;
   }
 
-  /** The window changed: everything keeps its place on the glass. */
-  rescale(kx: number, ky: number) {
-    for (const line of this.lines) for (const p of line) { p.x *= kx; p.y *= ky; }
-    if (this.last) this.last = { x: this.last.x * kx, y: this.last.y * ky };
+  /**
+   * The window changed, or the phone was turned. The word keeps its size and its
+   * place around the middle, as long as it still fits. It is never stretched.
+   */
+  carry(from: { w: number; h: number }, to: { w: number; h: number }): Move {
+    const b = this.empty ? { x0: from.w / 2, y0: from.h / 2, x1: from.w / 2, y1: from.h / 2 } : this.box(this.lines);
+    const pad = 24;
+    const s = Math.min(1, (to.w - 2 * pad) / Math.max(1, b.x1 - b.x0), (to.h - 2 * pad) / Math.max(1, b.y1 - b.y0));
+    const x = clamp((to.w - from.w * s) / 2, pad - b.x0 * s, to.w - pad - b.x1 * s);
+    const y = clamp((to.h - from.h * s) / 2, pad - b.y0 * s, to.h - pad - b.y1 * s);
+    const go = (p: { x: number; y: number }) => { p.x = p.x * s + x; p.y = p.y * s + y; };
+    for (const line of this.lines) line.forEach(go);
+    if (this.last) go(this.last);
+    return { x, y, s };
   }
 
   private box(lines: Point[][]): Box {
@@ -139,9 +152,10 @@ export class Memory {
       y: clamp(at.y, small * 0.6, place.h - small * 0.6),
       rx: small, ry: small * 0.86,
     };
-    if (this.empty || this.steps > KEPT.length) return { kind: "breath", fog: around, path: [] };
+    const clear = { ...around, rx: around.rx * 1.1, ry: around.ry * 1.1 };
+    if (this.empty || this.steps > KEPT.length) return { kind: "breath", fog: around, clear, path: [] };
     // Where the visitor's finger was last. Only the glass is between them.
-    if (this.steps === KEPT.length) return { kind: "touch", fog: around, path: this.touch(at, place) };
+    if (this.steps === KEPT.length) return { kind: "touch", fog: around, clear, path: this.touch(at, place) };
     return this.write(place);
   }
 
@@ -187,7 +201,8 @@ export class Memory {
     const hh = ((box.y1 - box.y0) * size) / 2;
     const x0 = clamp(cx, pad + hw, Math.max(pad + hw, place.w - pad - hw));
     const under = box.y1 + place.finger * 4.4 + hh;
-    const y0 = under + hh + pad <= place.h ? under : clamp(cy, pad + hh, Math.max(pad + hh, place.h - pad - hh));
+    const below = under + hh + pad <= place.h;
+    const y0 = below ? under : clamp(cy, pad + hh, Math.max(pad + hh, place.h - pad - hh));
     const to = (p: Point) => ({ x: x0 - (p.x - cx) * size, y: y0 + (p.y - cy) * size });
 
     // ---------- HOW ----------
@@ -272,7 +287,11 @@ export class Memory {
     if (t > LONGEST_S) for (const m of path) m.t *= LONGEST_S / t;
     return {
       kind: "write",
-      fog: { x: x0, y: y0, rx: hw * 1.22 + 62, ry: Math.max(hh * 1.3 + 56, (hw + 60) * 0.45) },
+      fog: { x: x0, y: y0, rx: hw * 1.6 + 130, ry: Math.max(hh * 1.35 + 76, (hw + 90) * 0.5) },
+      // Under the visitor's word she leaves it alone. In its place she takes it.
+      clear: below
+        ? { x: x0, y: y0 + hh * 0.3 + 12, rx: hw * 1.35 + 80, ry: hh * 1.25 + 34 }
+        : { x: x0, y: y0, rx: hw * 1.45 + 100, ry: hh * 1.5 + 90 },
       path,
     };
   }

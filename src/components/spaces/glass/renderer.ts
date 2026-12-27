@@ -1,6 +1,6 @@
 import { COPY, FULL, STAMP_FRAG, STAMP_VERT, STEP, VIEW } from "./shaders";
 import type { Pictures } from "./standins";
-import { MAX_DROPS, type Blow, type Layout, type Look, type Side, type Surface } from "./surface";
+import { MAX_DROPS, type Blow, type Layout, type Look, type Move, type Side, type Surface } from "./surface";
 
 /** Texels of the glass itself, at most. The picture on top is full size. */
 const MAX_TEXELS = 720000;
@@ -175,8 +175,9 @@ export class GlassRenderer implements Surface {
     [s.both, s.fogOnly, s.marksOnly].forEach((f) => gl.deleteFramebuffer(f));
   }
 
-  resize(layout: Layout, dpr: number, texels = MAX_TEXELS) {
+  resize(layout: Layout, dpr: number, texels = MAX_TEXELS, move?: Move) {
     const { gl } = this;
+    const was = this.layout?.pane;
     this.layout = layout;
     this.dpr = dpr;
     const cw = Math.round(layout.w * dpr);
@@ -188,14 +189,20 @@ export class GlassRenderer implements Surface {
     const k = Math.min(dpr, Math.sqrt(texels / (layout.pane.w * layout.pane.h)));
     const w = Math.round(layout.pane.w * k);
     const h = Math.round(layout.pane.h * k);
-    if (this.states.length && Math.abs(w - this.size.w) < 2 && Math.abs(h - this.size.h) < 2) return;
+    if (this.states.length && Math.abs(w - this.size.w) < 2 && Math.abs(h - this.size.h) < 2 && !move) return;
     const old = this.states;
     this.size = { w, h };
     this.states = [this.state(w, h), this.state(w, h)];
     if (!old.length) return;
-    // What was written stays, stretched to the new glass.
+    // What was written stays.
     gl.useProgram(this.programs.copy.id);
     gl.uniform1i(this.programs.copy.at("uFrom"), 0);
+    const { pane } = layout;
+    if (move) {
+      const kx = 1 / (move.s * was.w);
+      const ky = 1 / (move.s * was.h);
+      gl.uniform4f(this.programs.copy.at("uMove"), pane.w * kx, pane.h * ky, -move.x * kx, -move.y * ky);
+    } else gl.uniform4f(this.programs.copy.at("uMove"), 1, 1, 0, 0);
     gl.bindVertexArray(this.full);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0);
