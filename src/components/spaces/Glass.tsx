@@ -202,7 +202,9 @@ export default function Glass(props: SpaceProps) {
       if (phase === "back" || gone) return;
       if (phase === "load") { finish(); return; }
       lift(false);
-      leaveOnGlass(shape(water, layout.pane));
+      // Who only looked in leaves what an earlier visit has wiped.
+      const left = shape(water, layout.pane);
+      if (left) leaveOnGlass(left);
       phase = "back";
       since = performance.now();
       farFrom = far;
