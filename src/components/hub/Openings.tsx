@@ -7,11 +7,15 @@ import type { SpaceId } from "@/components/spaces/types";
 import { boxStyle, OPENINGS, outlineClip, PICTURE_BOX, PICTURE_H, PICTURE_W } from "./geometry";
 import { createOpenings, type OpeningsEngine } from "./openings-engine";
 import { ENABLED_SPACES, warmSpace } from "./registry";
+import { DOOR_SOUNDS } from "./door-sounds";
+import type { HubSound } from "./useHubAudio";
 import type { HeldPointer } from "./useSpaces";
 import styles from "./hub.module.css";
 
 /** A finger has no hover, so it is shown the movement for this long first. */
 const PRESS_MS = 350;
+/** A cursor that trembles on an edge does not ring twice. */
+const BRUSH_MS = 500;
 
 /** The strip on the wall: how far to pull, and how much of that is enough. */
 const PULL_PX = 90;
@@ -67,9 +71,12 @@ export function OpeningsCanvas({
 
 /** The places to touch. Under the older zones, which win where they overlap. */
 export function OpeningZones({
-  engine, onOpen,
+  engine, sound, settled, onOpen,
 }: {
   engine: EngineRef;
+  sound: HubSound;
+  /** False while the pointer only happens to lie where it was. */
+  settled: () => boolean;
   /** Resolves false when the space did not open after all. */
   onOpen: (id: SpaceId, held?: HeldPointer) => Promise<boolean>;
 }) {
@@ -86,24 +93,52 @@ export function OpeningZones({
     const x = ((e.clientX - r.left) / r.width) * PICTURE_W;
     const y = ((e.clientY - r.top) / r.height) * PICTURE_H;
     engine.current?.point(x, y);
+    at.current = { x, y };
     return { x, y };
   };
 
+  const at = useRef({ x: PICTURE_W / 2, y: PICTURE_H / 2 });
+  const brushed = useRef({ id: "" as string, at: 0 });
+  /** The one a pointer is on, once it has really moved there. */
+  const lit = useRef<SpaceId | null>(null);
+  /** A hand passes over it, or takes hold of it. */
+  const ring = (id: SpaceId, touch: boolean) => {
+    const [brush, press] = DOOR_SOUNDS[id];
+    if (touch) return sound.strike(...press);
+    const now = performance.now();
+    if (brushed.current.id === id && now - brushed.current.at < BRUSH_MS) return;
+    brushed.current = { id, at: now };
+    sound.strike(...brush);
+  };
+  /** It answers at once. What is behind it may take its time. */
+  const answer = (id: SpaceId) => {
+    engine.current?.press(id, at.current.x, at.current.y);
+    ring(id, true);
+  };
+
+  const light = (id: SpaceId) => {
+    lit.current = id;
+    engine.current?.hover(id, true);
+    ring(id, false);
+  };
+
   const open = useCallback(async (id: SpaceId, held?: HeldPointer) => {
+    lit.current = null;
     const opened = await onOpen(id, held);
     // Opened: the strip stays rolled up until the visitor is back.
-    if (opened) engine.current?.hover(id, false);
+    if (opened) engine.current?.opened(id);
     else engine.current?.release();
   }, [engine, onOpen]);
 
-  const peel = useCallback(() => {
+  const peel = () => {
+    answer("cafeteria");
     if (engine.current) engine.current.peel(() => open("cafeteria"));
     else open("cafeteria");
-  }, [engine, open]);
+  };
 
   const onDown = (id: SpaceId, e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!e.isPrimary || e.button !== 0) return;
-    const at = point(e);
+    const spot = point(e);
     pressed.current = performance.now();
     clearTimeout(timer.current);
     if (e.pointerType === "touch") {
@@ -111,7 +146,8 @@ export function OpeningZones({
       engine.current?.hover(id, true);
     }
     if (id === "under") {
-      if (at) engine.current?.drop(at.x, at.y);
+      if (spot) engine.current?.drop(spot.x, spot.y);
+      answer(id);
       open(id, { id: e.pointerId, touch: e.pointerType === "touch" });
     } else if (id === "cafeteria") {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -163,9 +199,13 @@ export function OpeningZones({
       // assistive technology.
       if (detail !== 0) return;
       if (id === "cafeteria") peel();
-      else open(id);
+      else {
+        answer(id);
+        open(id);
+      }
       return;
     }
+    answer(id);
     clearTimeout(timer.current);
     const seen = performance.now() - pressed.current;
     if (touch && seen < PRESS_MS) timer.current = setTimeout(() => open(id), PRESS_MS - seen);
@@ -205,16 +245,22 @@ export function OpeningZones({
               if (e.pointerType === "touch") return;
               warmSpace(o.id);
               point(e);
-              engine.current?.hover(o.id, true);
+              if (settled()) light(o.id);
             }}
             onPointerLeave={(e) => {
-              if (e.pointerType !== "touch") engine.current?.hover(o.id, false);
+              if (e.pointerType === "touch") return;
+              engine.current?.hover(o.id, false);
+              lit.current = null;
             }}
             onPointerDown={(e) => {
               lastType.current = e.pointerType;
               onDown(o.id, e);
             }}
-            onPointerMove={onMove}
+            onPointerMove={(e) => {
+              onMove(e);
+              // The first real movement of a pointer that was there already.
+              if (e.pointerType !== "touch" && lit.current !== o.id && settled()) light(o.id);
+            }}
             onPointerUp={(e) => onUp(o.id, e)}
             onPointerCancel={() => onCancel(o.id)}
             onClick={(e) => onClick(o.id, lastType.current === "touch", e.detail)}

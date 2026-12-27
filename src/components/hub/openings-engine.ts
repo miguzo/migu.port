@@ -1,6 +1,7 @@
 import type { SpaceId } from "@/components/spaces/types";
 import { FLAP, GLASS, PICTURE_H, PICTURE_W, POOL, POOL_FAR_LEG } from "./geometry";
 import * as shaders from "./openings-shaders";
+import { GLASS_BOX, leftOnGlass, leftOnWall } from "./traces";
 import { TEAR } from "@/components/spaces/cafeteria/hole";
 import { SLIT } from "@/components/spaces/cafeteria/plan";
 
@@ -18,6 +19,8 @@ const IDLE_FRAME_MS = 1000 / 30;
 /** How far the fold travels, in picture pixels, when the strip is fully open. */
 const FLAP_TRAVEL = 78;
 const PEEL_MS = 460;
+/** Paper that has been pulled off does not lie flat again. */
+const FLAP_TORN = 0.42;
 
 /** The room behind the torn wall, as much of it as the strip can uncover. */
 const SLIT_SRC = "/next/image/spaces/cafeteria/slit.webp";
@@ -54,6 +57,10 @@ export type OpeningsEngine = {
   hover: (id: SpaceId, on: boolean) => void;
   /** Pointer position in picture pixels, for the pool and the brass. */
   point: (x: number, y: number) => void;
+  /** Touched, and not open yet: it answers until then, however long that is. */
+  press: (id: SpaceId, x: number, y: number) => void;
+  /** It is open. What answered dies away under it. */
+  opened: (id: SpaceId) => void;
   /** One hard drop, where the pool was pressed. */
   drop: (x: number, y: number) => void;
   /** 0 to 1 while the strip is being pulled, null once it is let go. */
@@ -243,6 +250,8 @@ export function createOpenings(
     gl.activeTexture(gl.TEXTURE0);
     pictureTexture = texture(gl.LINEAR_MIPMAP_LINEAR);
     slitTexture = null;
+    leftTexture = null;
+    leftIs = null;
     uploadSlit();
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
@@ -271,6 +280,15 @@ export function createOpenings(
   const over: Record<SpaceId, boolean> = { floor: false, under: false, glass: false, cafeteria: false };
   const warmth: Record<SpaceId, number> = { floor: 0, under: 0, glass: 0, cafeteria: 0 };
   const pointer = { x: PICTURE_W / 2, y: 1150, moved: false };
+  /** The last touch, and whether it still waits for its space to open. */
+  const pressed = { id: null as SpaceId | null, x: 0, y: 0, at: -10, waits: false };
+  const waiting = (id: SpaceId) => pressed.waits && pressed.id === id;
+  let glow = 0;
+  /** The fog left on the glass: away while somebody is in there. */
+  let left = 0;
+  let inside = false;
+  let leftIs: HTMLCanvasElement | null = null;
+  let leftTexture: WebGLTexture | null = null;
 
   const glints: Glint[] = [];
   let nextGlint = 2.4;
@@ -319,11 +337,16 @@ export function createOpenings(
 
   const stepPool = () => {
     while (drops.length && time - drops[0].at > 6.5) drops.shift();
-    if (over.under) {
+    if (waiting("under")) {
+      if (time - lastRing.at > 0.55) {
+        addDrop(pressed.x, pressed.y, 1.5);
+        lastRing.at = time;
+      }
+    } else if (over.under) {
       const far = Math.hypot(pointer.x - lastRing.x, (pointer.y - lastRing.y) / 0.56);
       const since = time - lastRing.at;
-      if ((pointer.moved && far > 60 && since > 0.16) || since > 1.5) {
-        addDrop(pointer.x, pointer.y, since > 1.5 ? 0.75 : 0.5);
+      if ((pointer.moved && far > 46 && since > 0.13) || since > 1.1) {
+        addDrop(pointer.x, pointer.y, since > 1.1 ? 1.25 : 0.95);
         lastRing.x = pointer.x;
         lastRing.y = pointer.y;
         lastRing.at = time;
@@ -345,11 +368,12 @@ export function createOpenings(
       exhaleUntil = time + 1.35;
       nextBreath = time + (over.glass ? 4.2 : 6.6 + Math.random() * 0.8);
     }
-    const breathing = time < exhaleUntil;
-    const resting = over.glass ? 0.5 : 0;
+    const held = waiting("glass");
+    const breathing = time < exhaleUntil || held;
+    const resting = over.glass ? 0.62 : 0;
     const full = over.glass ? 1 : 0.92;
-    fog = breathing ? approach(fog, full, dt, 0.55) : approach(fog, resting, dt, 1.7);
-    fogRadius = approach(fogRadius, over.glass ? 142 : 72 + 44 * Math.min(1, fog * 1.4), dt, 0.7);
+    fog = breathing ? approach(fog, full, dt, held ? 0.1 : 0.55) : approach(fog, resting, dt, 1.7);
+    fogRadius = approach(fogRadius, held ? 330 : over.glass ? 175 : 72 + 44 * Math.min(1, fog * 1.4), dt, held ? 0.2 : 0.6);
   };
 
   const stepFlap = (dt: number) => {
@@ -369,16 +393,17 @@ export function createOpenings(
       lift = 1;
       return;
     }
-    let target = 0;
-    if (pulled !== null) target = pulled;
-    else if (over.cafeteria) target = 0.36 + 0.035 * Math.sin(time * 2.3) + 0.02 * Math.sin(time * 5.1);
+    const rest = leftOnWall().torn ? FLAP_TORN : 0;
+    let target = rest;
+    if (pulled !== null) target = Math.max(rest, pulled);
+    else if (over.cafeteria) target = 0.62 + 0.06 * Math.sin(time * 2.3) + 0.03 * Math.sin(time * 5.1);
     else {
       if (time > nextGust) {
         gustFrom = time;
         nextGust = time + 6.5 + Math.random() * 2.5;
       }
       const g = (time - gustFrom) / 2.8;
-      if (g >= 0 && g < 1) target = 0.21 * Math.pow(Math.sin(Math.PI * g), 1.4) * (1 + 0.16 * Math.sin(time * 7.3));
+      if (g >= 0 && g < 1) target = rest + 0.21 * Math.pow(Math.sin(Math.PI * g), 1.4) * (1 + 0.16 * Math.sin(time * 7.3));
     }
     const stiffness = pulled !== null ? 420 : 70;
     const damping = pulled !== null ? 38 : 12;
@@ -395,13 +420,28 @@ export function createOpenings(
     if (target === 0 && lift < 0.004 && Math.abs(liftSpeed) < 0.02) lift = liftSpeed = 0;
   };
 
+  /** What somebody left on her window comes back once they are gone. */
+  const stepLeft = (dt: number) => {
+    const canvas = leftOnGlass();
+    const wanted = !inside && !waiting("glass") && canvas ? 1 : 0;
+    if (wanted && canvas !== leftIs && canvas) {
+      gl.activeTexture(gl.TEXTURE3);
+      leftTexture ??= texture(gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, leftTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      leftIs = canvas;
+      left = 0;
+    }
+    left = approach(left, wanted, dt, wanted ? 0.22 : 0.08);
+  };
+
   /** Reduced motion: nothing by itself, and a still picture under a pointer. */
   const stepStill = (dt: number) => {
     glints.length = 0;
     drops.length = 0;
     fog = approach(fog, over.glass ? 0.7 : 0, dt, 0.12);
     fogRadius = 118;
-    lift = open ? 1 : pulled ?? (over.cafeteria ? 0.34 : 0);
+    lift = open ? 1 : pulled ?? (over.cafeteria ? 0.6 : leftOnWall().torn ? FLAP_TORN : 0);
     if (peeling) {
       const { done } = peeling;
       peeling = null;
@@ -455,6 +495,9 @@ export function createOpenings(
       glass: enabled.has("glass") && fog > 0,
       cafeteria: enabled.has("cafeteria") && lift > 0,
     };
+    if (glow > 0) has.floor = true;
+    if (left > 0) has.glass = enabled.has("glass");
+    if (enabled.has("under") && warmth.under > 0.004) has.under = true;
     const any = has.floor || has.under || has.glass || has.cafeteria;
     if (!any && !painted) return;
 
@@ -468,6 +511,7 @@ export function createOpenings(
       if (it) {
         gl.uniform2fv(it.at("uGlints"), glintData);
         gl.uniform1f(it.at("uWarm"), warmth.floor);
+        gl.uniform3f(it.at("uPress"), pressed.x, reduced ? 9 : time - pressed.at, glow);
         paint();
       }
     }
@@ -475,6 +519,9 @@ export function createOpenings(
       const it = begin("under");
       if (it) {
         gl.uniform4fv(it.at("uDrops"), dropData);
+        // On a phone the whole pool is as wide as a thumb: larger rings.
+        gl.uniform1f(it.at("uSize"), Math.min(2.8, Math.max(1, PICTURE_W / (canvas.clientWidth || 1) / 1.9)));
+        gl.uniform1f(it.at("uStir"), reduced ? 0 : warmth.under);
         paint();
       }
     }
@@ -484,6 +531,9 @@ export function createOpenings(
         gl.uniform1f(it.at("uFog"), fog);
         gl.uniform1f(it.at("uRadius"), fogRadius);
         gl.uniform1f(it.at("uDrift"), 14 * fog);
+        gl.uniform1i(it.at("uLeft"), 3);
+        gl.uniform1f(it.at("uLeftOn"), left);
+        gl.uniform4f(it.at("uLeftBox"), ...GLASS_BOX);
         paint();
       }
     }
@@ -495,6 +545,7 @@ export function createOpenings(
         gl.uniform1f(it.at("uCurl"), 2.2 + 8 * Math.min(1, travel / 46));
         gl.uniform1i(it.at("uSlit"), 2);
         gl.uniform1f(it.at("uSlitOn"), slitTexture ? 1 : 0);
+        gl.uniform1f(it.at("uDark"), leftOnWall().dark ? 1 : 0);
         gl.uniform4f(it.at("uSlitBox"), TEAR.x - SLIT.w / 2, TEAR.y - SLIT.h / 2, SLIT.w, SLIT.h);
         gl.uniform1f(it.at("uFlutter"), open || peeling || reduced ? 0 : 1);
         paint();
@@ -513,6 +564,8 @@ export function createOpenings(
     for (const id of ids) {
       warmth[id] = approach(warmth[id], over[id] ? 1 : 0, dt, reduced ? 0.12 : 0.28);
     }
+    glow = approach(glow, waiting("floor") ? 1 : 0, dt, waiting("floor") ? 0.05 : 0.22);
+    stepLeft(dt);
     if (reduced) stepStill(dt);
     else {
       if (enabled.has("floor")) stepFloor(dt);
@@ -593,10 +646,20 @@ export function createOpenings(
       pointer.y = y;
       pointer.moved = true;
     },
+    press: (id, x, y) => {
+      Object.assign(pressed, { id, x, y, at: time, waits: true });
+      // The hand is there already, whatever the eye has seen of it so far.
+      if (id !== "cafeteria") warmth[id] = Math.max(warmth[id], 0.7);
+    },
+    opened: (id) => {
+      inside = true;
+      pressed.waits = false;
+      over[id] = false;
+    },
     drop: (x, y) => {
       pointer.x = x;
       pointer.y = y;
-      if (!reduced) addDrop(x, y, 1.25);
+      if (!reduced) addDrop(x, y, 2);
     },
     pull: (amount) => {
       if (!open && !peeling) pulled = amount;
@@ -614,6 +677,7 @@ export function createOpenings(
     },
     release: () => {
       for (const id of ids) over[id] = false;
+      pressed.waits = inside = false;
       pulled = null;
       peeling = null;
       open = false;
@@ -638,6 +702,7 @@ export function createOpenings(
       gl.deleteTexture(pictureTexture);
       gl.deleteTexture(maskTexture);
       gl.deleteTexture(slitTexture);
+      gl.deleteTexture(leftTexture);
       gl.deleteBuffer(quad);
     },
   };

@@ -48,6 +48,7 @@ float noise(vec2 q) {
 export const FLOOR = `${HEAD}
 uniform vec2 uGlints[4];   // x, strength
 uniform float uWarm;
+uniform vec3 uPress;       // x, seconds since the touch, strength
 void main() {
   vec3 c = picture(p);
   // The bar is the only yellow thing in this band.
@@ -72,8 +73,20 @@ void main() {
     float spill = exp(-pow(d / 230.0, 2.0)) * smoothstep(1619.0, 1562.0, p.y);
     light += s * wood * c * vec3(1.0, 0.72, 0.36) * spill * 0.55;
   }
-  float breathe = 0.92 + 0.08 * sin(uTime * 1.1);
-  light += uWarm * breathe * wood * c * vec3(0.62, 0.38, 0.15);
+  float breathe = 0.86 + 0.14 * sin(uTime * 2.1);
+  light += uWarm * breathe * wood * c * vec3(1.05, 0.66, 0.28);
+  // Under the hand the whole length of the bar takes the light, unevenly.
+  float worn = 0.55 + 0.45 * noise(vec2(p.x * 0.011 - uTime * 0.9, 3.0));
+  light += uWarm * bar * worn * (metal * vec3(1.0, 0.92, 0.76) * crown * 0.85 + vec3(1.0, 0.92, 0.74) * line * 0.30);
+  // A touch runs along it both ways, and it stays lit until something opens.
+  if (uPress.z > 0.0) {
+    float reach = 260.0 + 2600.0 * uPress.y;
+    float off = abs(p.x - uPress.x);
+    float lit = smoothstep(reach, reach - 320.0, off);
+    float edge = exp(-pow((off - reach + 160.0) / 120.0, 2.0));
+    light += uPress.z * (lit * 0.55 + edge) * bar * (metal * crown + vec3(1.0, 0.93, 0.76) * line * 0.55);
+    light += uPress.z * (lit * 0.35 + edge * 0.6) * wood * c * vec3(1.0, 0.72, 0.36);
+  }
   light += uWarm * wood * vec3(0.040, 0.020, 0.006);
   color = vec4(light, 0.0);
 }`;
@@ -82,6 +95,8 @@ void main() {
 export const POOL = `${HEAD}
 const int DROPS = 12;
 uniform vec4 uDrops[DROPS];   // x, y, age in seconds, strength
+uniform float uStir;           // 0 to 1: a hand is over the water
+uniform float uSize;           // rings are larger where the picture is small
 void main() {
   float water = smoothstep(0.52, 0.98, mask(p).r);
   if (water <= 0.0) { color = vec4(0.0); return; }
@@ -91,7 +106,7 @@ void main() {
   for (int i = 0; i < DROPS; i++) {
     vec4 k = uDrops[i];
     if (k.w <= 0.0) continue;
-    vec2 d = (p - k.xy) / vec2(1.0, 0.56) / far;
+    vec2 d = (p - k.xy) / vec2(1.0, 0.56) / far / uSize;
     float r = length(d) + 0.001;
     float front = 74.0 * k.z;
     float x = r - front;
@@ -101,7 +116,14 @@ void main() {
     float fade = exp(-k.z * 0.62) * smoothstep(0.0, 0.14, k.z) / (1.0 + r * 0.0025);
     slope += d / r * wave * fade * k.w;
   }
-  vec2 bend = vec2(slope.x * 10.0, slope.y * 16.0) * water;
+  vec2 bend = vec2(slope.x * 10.0, slope.y * 16.0) * uSize * water;
+  // The whole surface gives, not only where the rings pass.
+  if (uStir > 0.0) {
+    vec2 q = p / vec2(1.0, 0.56);
+    vec2 swell = vec2(noise(q * 0.016 + vec2(uTime * 0.55, 0.0)), noise(q * 0.016 + vec2(31.0, -uTime * 0.6))) - 0.5;
+    bend += swell * vec2(20.0, 26.0) * uStir * water;
+    slope += swell * 0.45 * uStir * water;
+  }
   float moved = length(bend);
   float a = smoothstep(0.10, 0.70, moved);
   vec3 c = picture(p + bend);
@@ -118,6 +140,9 @@ export const GLASS = `${HEAD}
 uniform float uFog;     // 0 to 1
 uniform float uRadius;
 uniform float uDrift;
+uniform sampler2D uLeft;  // red: the fog somebody left on it
+uniform float uLeftOn;
+uniform vec4 uLeftBox;
 void main() {
   float pane = smoothstep(0.45, 0.95, mask(p).g);
   if (pane <= 0.0) { color = vec4(0.0); return; }
@@ -125,6 +150,10 @@ void main() {
   float n = noise(p * 0.030 + 7.0) * 0.6 + noise(p * 0.075) * 0.3 + noise(p * 0.19) * 0.1;
   float r = length(d) + (n - 0.5) * uRadius * 0.75;
   float f = uFog * smoothstep(uRadius * 1.12, uRadius * 0.12, r) * pane;
+  if (uLeftOn > 0.0) {
+    vec2 q = (p - uLeftBox.xy) / (uLeftBox.zw - uLeftBox.xy);
+    f = max(f, uLeftOn * 0.62 * texture(uLeft, q).r * (0.82 + 0.36 * n) * pane);
+  }
   if (f <= 0.002) { color = vec4(0.0); return; }
   float grain = 0.90 + 0.20 * noise(p * 0.9);
   vec3 behind = pictureSoft(p, 3.4 * smoothstep(0.0, 0.5, f));
@@ -141,6 +170,7 @@ uniform float uFlutter;
 uniform sampler2D uSlit;
 uniform float uSlitOn;
 uniform vec4 uSlitBox;
+uniform float uDark;     // 1: the light has been put out in there
 const vec2 N = vec2(0.98545, -0.17000);
 const float EDGE = -53.0;
 const vec3 COLD = vec3(0.90, 0.965, 1.0);
@@ -161,7 +191,7 @@ void main() {
   vec4 o = vec4(0.0);
 
   // Light on the wall around the hole.
-  float strength = min(1.0, uLift / 26.0);
+  float strength = min(1.0, uLift / 26.0) * (1.0 - 0.94 * uDark);
   float near = mask(p).a * smoothstep(-46.0, 14.0, d);
   o.rgb += (picture(p) * 0.55 + 0.05) * COLD * near * strength * 0.62 * (1.0 - here);
 
@@ -172,11 +202,12 @@ void main() {
     vec3 behind = COLD * under;
     if (uSlitOn > 0.0) {
       vec3 room = texture(uSlit, (p - uSlitBox.xy) / uSlitBox.zw).rgb;
+      room = mix(room, room * room * vec3(0.10, 0.12, 0.14) + vec3(0.010, 0.012, 0.014), uDark);
       // Only the shadow of the roll, close to it. The rest is the room's own.
       behind = room * mix(0.80, 1.0, smoothstep(0.0, r * 2.2, d));
       // The paper has a thickness, and the light catches its edge.
       float lip = smoothstep(0.62, 0.95, here) * (1.0 - smoothstep(0.95, 1.0, paper(p + vec2(2.6, 1.2))));
-      behind = mix(behind, vec3(0.93, 0.92, 0.88), 0.55 * lip);
+      behind = mix(behind, vec3(0.93, 0.92, 0.88) * (1.0 - 0.8 * uDark), 0.55 * lip);
     }
     o = over(vec4(behind, 1.0) * here, o);
   }

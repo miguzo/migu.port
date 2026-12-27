@@ -48,6 +48,15 @@ class Glide {
   }
 }
 
+/**
+ * The recorder is as far away as the bed is, and at full level beside it. It
+ * is never out of hearing: somebody left it running.
+ */
+const tapeGain = (room: number) => Math.min(1, 0.1 + (0.9 * room) / NORMAL.gain);
+
+/** The recorder on the desk. It stands in the room, so it is heard from there. */
+type Tape = { audio: HTMLAudioElement; glide: { highpass: Glide; lowpass: Glide; gain: Glide } };
+
 type Graph = {
   ctx: AudioContext;
   highpass: BiquadFilterNode;
@@ -57,6 +66,7 @@ type Graph = {
   tone: RoomTone;
   source: AudioBufferSourceNode | null;
   buffers: Map<string, Promise<AudioBuffer>>;
+  tape: Tape | null;
 };
 
 /**
@@ -92,6 +102,7 @@ export function useHubAudio(entered: boolean) {
       tone: { ...NORMAL },
       source: null,
       buffers: new Map(),
+      tape: null,
     };
     graph.current = g;
 
@@ -113,6 +124,7 @@ export function useHubAudio(entered: boolean) {
       cancelled = true;
       g.source?.stop();
       g.source = null;
+      g.tape?.audio.pause();
       graph.current = null;
       ctx.close().catch(() => {});
     };
@@ -161,6 +173,10 @@ export function useHubAudio(entered: boolean) {
       if (tone.highpass !== undefined) g.glide.highpass.go(tone.highpass, seconds);
       // Before the bed has started, its first fade in will use the new gain.
       if (tone.gain !== undefined && g.source) g.glide.gain.go(tone.gain, seconds);
+      const tape = g.tape?.glide;
+      if (tone.lowpass !== undefined) tape?.lowpass.go(tone.lowpass, seconds);
+      if (tone.highpass !== undefined) tape?.highpass.go(tone.highpass, seconds);
+      if (tone.gain !== undefined) tape?.gain.go(tapeGain(tone.gain), seconds);
     };
 
     const load = (url: string): Promise<AudioBuffer> => {
@@ -187,15 +203,59 @@ export function useHubAudio(entered: boolean) {
       },
       fadeOut: (seconds: number) => {
         graph.current?.glide.gain.go(0, seconds);
+        graph.current?.tape?.glide.gain.go(0, seconds);
+      },
+
+      /** Fetched early, so that a touch is answered at once. */
+      prepare: (url: string) => { load(url).catch(() => {}); },
+      /** One short sound of the room itself. Too late, it is not played. */
+      strike: (url: string, volume: number) => {
+        const g = graph.current;
+        if (!g || g.ctx.state === "closed") return;
+        const asked = performance.now();
+        load(url).then((buffer) => {
+          if (g.ctx.state !== "running" || performance.now() - asked > 350) return;
+          const source = g.ctx.createBufferSource();
+          const gain = g.ctx.createGain();
+          source.buffer = buffer;
+          gain.gain.value = volume;
+          source.connect(gain).connect(g.ctx.destination);
+          source.start();
+        }, () => { /* silence is fine */ });
+      },
+
+      /** The recorder's own player, always the same one. */
+      tape: (): HTMLAudioElement | null => {
+        const g = graph.current;
+        if (!g) return null;
+        if (g.tape) return g.tape.audio;
+        const { ctx, tone } = g;
+        const audio = new Audio();
+        const highpass = ctx.createBiquadFilter();
+        const lowpass = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        highpass.type = "highpass";
+        lowpass.type = "lowpass";
+        ctx.createMediaElementSource(audio).connect(highpass).connect(lowpass).connect(gain).connect(ctx.destination);
+        g.tape = {
+          audio,
+          glide: {
+            highpass: new Glide(highpass.frequency, ctx, tone.highpass),
+            lowpass: new Glide(lowpass.frequency, ctx, tone.lowpass),
+            gain: new Glide(gain.gain, ctx, tapeGain(tone.gain)),
+          },
+        };
+        return audio;
       },
       /** Undoes fadeOut, for a page that comes back from the browser's cache. */
       fadeIn: (seconds: number) => {
         const g = graph.current;
         if (g?.source) g.glide.gain.go(g.tone.gain, seconds);
+        g?.tape?.glide.gain.go(tapeGain(g.tone.gain), seconds);
       },
 
       /** A fresh output for a space, and the way to give it back. */
-      openRoom: (): { audio: HubAudio; close: () => void } | null => {
+      openRoom: (): { audio: HubAudio; close: (handOver?: boolean) => void } | null => {
         const g = graph.current;
         if (!g) return null;
         const out = g.ctx.createGain();
@@ -208,10 +268,11 @@ export function useHubAudio(entered: boolean) {
             setRoom: (tone, seconds) => { if (alive) setRoom(tone, seconds); },
             load,
           },
-          close: () => {
+          /** Handed over to another space, which already has the bed as it wants it. */
+          close: (handOver) => {
             if (!alive) return;
             alive = false;
-            setRoom(NORMAL, BACK_TO_NORMAL_S);
+            if (!handOver) setRoom(NORMAL, BACK_TO_NORMAL_S);
             const t = g.ctx.currentTime;
             const from = out.gain.value;
             out.gain.cancelScheduledValues(t);

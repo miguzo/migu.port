@@ -9,7 +9,8 @@ import { HUB_SIZES } from "@/lib/player-config";
 import { DustOverlay } from "@/components/DustOverlay";
 import type { SpaceId } from "@/components/spaces/types";
 import { OpeningsCanvas, OpeningZones, type EngineRef } from "@/components/hub/Openings";
-import { PICTURE_BOX } from "@/components/hub/geometry";
+import { DOOR_SOUNDS } from "@/components/hub/door-sounds";
+import { boxStyle, PICTURE_BOX } from "@/components/hub/geometry";
 import { ENABLED_SPACES, warmSpace } from "@/components/hub/registry";
 import { SpaceHost } from "@/components/hub/SpaceHost";
 import { useHubAudio } from "@/components/hub/useHubAudio";
@@ -40,6 +41,18 @@ const NAVIGATE_DELAY_MS = 600;
 const TOUCH_HOLD_MS = 900;
 /** Leave anyway if the lit picture never arrives. */
 const TOUCH_LIMIT_MS = 2500;
+
+/** After a tap the recorder stays up long enough to be seen running. */
+const RECORDER_HOLD_MS = 2600;
+const RECORDER_SONGS = ["/sounds/Sadness.mp3", "/sounds/Climbing.mp3"];
+
+/** Going up to the television, before it opens. */
+const CLOSER_MS = 1300;
+/** The card, once it is out of the drawer: the drawer, and where it hangs. */
+const CARD_BOX = boxStyle([560, 330, 1860, 1190]);
+
+/** Less than this is a pointer that lies still. */
+const STILL_PX = 3;
 
 type ZoneId = "player" | "recorder" | "cv" | "tv";
 
@@ -99,6 +112,8 @@ const onReducedChange = (notify: () => void) => {
 export default function HomeMenu() {
   const router = useRouter();
   const [hovered, setHovered] = useState<ZoneId | null>(null);
+  /** Touched, and come closer: the television before it opens, the card. */
+  const [closer, setCloser] = useState<ZoneId | null>(null);
   const reduced = useSyncExternalStore(
     onReducedChange,
     () => window.matchMedia(REDUCED).matches,
@@ -122,27 +137,28 @@ export default function HomeMenu() {
   const hoverSound = useRef<HTMLAudioElement | null>(null);
   const clickSound = useRef<HTMLAudioElement | null>(null);
 
-  // ⭐ Recorder audio (persistent, no overlapping)
-  const recorderAudioRef = useRef<HTMLAudioElement | null>(null);
-  const recorderFade = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-
-  const recorderSounds = ["/sounds/Sadness.mp3", "/sounds/Climbing.mp3"];
+  // ---------- THE RECORDER ----------
+  // One touch plays, the next one stops, and the one after plays the next song.
+  const [playing, setPlaying] = useState(false);
   const recorderIndex = useRef(0);
+  const { tape } = sound;
 
-  const playNextRecorderSound = () => {
-    playClickSound(); // CLICK SOUND FIRST
-
-    // Stop previous playing sound to prevent overlap
-    stopRecorderSound();
-
-    const index = recorderIndex.current;
-    const audio = new Audio(recorderSounds[index]);
-    recorderAudioRef.current = audio;
-
-    audio.volume = 1;
-    audio.play().catch(() => {});
-
-    recorderIndex.current = (index + 1) % recorderSounds.length;
+  const touchRecorder = () => {
+    playClickSound();
+    const audio = tape();
+    if (!audio) return;
+    if (!audio.paused && !audio.ended) {
+      audio.pause();
+      return;
+    }
+    audio.onplaying = () => setPlaying(true);
+    audio.onpause = audio.onerror = () => setPlaying(false);
+    // It runs until somebody stops it, also while nobody is in the room.
+    audio.loop = true;
+    audio.src = RECORDER_SONGS[recorderIndex.current];
+    recorderIndex.current = (recorderIndex.current + 1) % RECORDER_SONGS.length;
+    setPlaying(true);
+    audio.play().catch(() => setPlaying(false));
   };
 
   // ---------- LOAD HOVER SOUND ----------
@@ -188,37 +204,11 @@ export default function HomeMenu() {
     hoverSound.current.play().catch(() => {});
   };
 
-  // ⭐ STOP recorder sound on navigate
-  const stopRecorderSound = () => {
-    clearInterval(recorderFade.current);
-    if (recorderAudioRef.current) {
-      recorderAudioRef.current.pause();
-      recorderAudioRef.current.currentTime = 0;
-    }
-  };
-
-  /** Entering a space: the tape is left behind in the room, not cut. */
-  const fadeRecorderSound = () => {
-    const audio = recorderAudioRef.current;
-    if (!audio || audio.paused) return;
-    clearInterval(recorderFade.current);
-    recorderFade.current = setInterval(() => {
-      audio.volume = Math.max(0, audio.volume - 0.05);
-      if (audio.volume === 0) stopRecorderSound();
-    }, 40);
-  };
-
-  useEffect(() => () => {
-    clearInterval(recorderFade.current);
-    recorderAudioRef.current?.pause();
-  }, []);
-
   // ---------- FADE OUT + NAVIGATION ----------
   /** Accepts an app route or a full external URL. */
   const fadeOutAndNavigate = (path: string) => {
     disarm();
     spaces.block(true);
-    stopRecorderSound(); // <--- IMPORTANT FIX
     // Fade the picture out with the sound. Without it you watched the hub sit
     // there for 600ms and then land on a half-loaded page.
     setLeaving(true);
@@ -238,6 +228,7 @@ export default function HomeMenu() {
     const onShow = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       setLeaving(false);
+      setCloser(null);
       setHovered(null);
       block(false);
       fadeIn(1);
@@ -254,8 +245,32 @@ export default function HomeMenu() {
   };
 
   const onLeave = () => {
+    // On the way to the television there is no other way.
+    if (closer === "tv") return;
+    setCloser(null);
     setHovered(null);
     sound.muffle(false);
+  };
+
+  // ---------- A TOUCH COMES CLOSER ----------
+  const approaching = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(approaching.current), []);
+  /**
+   * The television gets clearer, and then it opens. The card comes out of its
+   * drawer, and only the next touch follows it out of the site.
+   */
+  const goTo = (zone: Zone) => {
+    if (closer === zone.id || (zone.id !== "tv" && zone.id !== "cv")) {
+      clearTimeout(approaching.current);
+      return fadeOutAndNavigate(zone.target);
+    }
+    disarm();
+    playClickSound();
+    if (hovered !== zone.id) onEnter(zone.id);
+    setCloser(zone.id);
+    if (zone.id !== "tv") return;
+    spaces.block(true);
+    approaching.current = setTimeout(() => fadeOutAndNavigate(zone.target), CLOSER_MS);
   };
 
   // ---------- TOUCH ----------
@@ -289,7 +304,9 @@ export default function HomeMenu() {
   }, []);
 
   const tapZone = (zone: Zone) => {
-    if (zone.target === "recorder") playNextRecorderSound();
+    if (zone.id === "tv" || zone.id === "cv") return goTo(zone);
+    const hold = zone.target === "recorder" ? RECORDER_HOLD_MS : TOUCH_HOLD_MS;
+    if (zone.target === "recorder") touchRecorder();
     else if (armed.current?.zone.id === zone.id) return fire();
     const relit = armed.current?.zone.id === zone.id;
     disarm();
@@ -297,7 +314,7 @@ export default function HomeMenu() {
     armed.current = {
       zone,
       seen: false,
-      timer: setTimeout(() => fireNow.current(), relit ? TOUCH_HOLD_MS : TOUCH_LIMIT_MS),
+      timer: setTimeout(() => fireNow.current(), relit ? hold : Math.max(hold, TOUCH_LIMIT_MS)),
     };
   };
 
@@ -306,7 +323,10 @@ export default function HomeMenu() {
     if (!armed.current || armed.current.seen) return;
     clearTimeout(armed.current.timer);
     armed.current.seen = true;
-    armed.current.timer = setTimeout(() => fireNow.current(), TOUCH_HOLD_MS);
+    armed.current.timer = setTimeout(
+      () => fireNow.current(),
+      armed.current.zone.target === "recorder" ? RECORDER_HOLD_MS : TOUCH_HOLD_MS
+    );
   };
 
   // A tap anywhere else takes it back. The first one also fetches the code of
@@ -322,6 +342,8 @@ export default function HomeMenu() {
     byTouch.current = touch;
     const zone = (e.target as Element | null)?.closest?.("[data-zone]");
     if (armed.current && zone?.getAttribute("data-zone") !== armed.current.zone.id) cancelTap();
+    // The card goes back into its drawer.
+    if (closer === "cv" && zone?.getAttribute("data-zone") !== "cv") onLeave();
   };
   const pressNow = useRef(onAnyPress);
   useEffect(() => { pressNow.current = onAnyPress; });
@@ -338,15 +360,48 @@ export default function HomeMenu() {
   }, []);
 
   const { enter } = spaces;
-  const openSpace = async (id: SpaceId, held?: HeldPointer) => {
+  const openSpace = (id: SpaceId, held?: HeldPointer) => {
     cancelTap();
-    const opened = await enter(id, held);
-    if (opened) fadeRecorderSound();
-    return opened;
+    return enter(id, held);
   };
 
-  // Back in the room: whatever was rolled up or fogged settles again.
   const inSpace = spaces.open !== null;
+
+  // ---------- A POINTER THAT HAS REALLY MOVED ----------
+  // Behind the gate, and behind a space, the cursor comes to lie on something.
+  // Nothing answers it until the hand has moved: the first thing one sees is
+  // the room.
+  const pointer = useRef({ x: 0, y: 0, x0: 0, y0: 0, moved: false });
+  const settled = useCallback(() => pointer.current.moved, []);
+  useEffect(() => {
+    const p = pointer.current;
+    p.moved = false;
+    p.x0 = p.x;
+    p.y0 = p.y;
+  }, [hasEntered, inSpace]);
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const p = pointer.current;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) > STILL_PX) p.moved = true;
+    };
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerdown", onMove, true);
+    return () => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerdown", onMove, true);
+    };
+  }, []);
+
+  // The doors are answered at once, even on a slow line.
+  const { prepare } = sound;
+  useEffect(() => {
+    if (!pictureReady || !hasEntered) return;
+    Object.values(DOOR_SOUNDS).flat().forEach(([url]) => prepare(url));
+  }, [pictureReady, hasEntered, prepare]);
+
+  // Back in the room: whatever was rolled up or fogged settles again.
   useEffect(() => {
     if (!inSpace) engine.current?.release();
   }, [inSpace]);
@@ -374,16 +429,18 @@ export default function HomeMenu() {
       )}
 
       {/* ===================== THE OPEN SPACE ===================== */}
-      {spaces.open && (
+      {[spaces.behind, spaces.open].map((it) => it && (
         <SpaceHost
-          open={spaces.open}
-          leaving={spaces.leaving}
+          key={it.key}
+          open={it}
+          leaving={it === spaces.open && spaces.leaving}
           held={spaces.held}
           reduced={reduced}
           picture={picture}
           onGone={spaces.finish}
+          onPass={spaces.pass}
         />
-      )}
+      ))}
 
       {/* ===================== ENTER OVERLAY ===================== */}
       {!hasEntered && (
@@ -450,6 +507,13 @@ export default function HomeMenu() {
                 onLoad={() => setPictureReady(true)}
                 style={{ pointerEvents: "none" }}
               />
+              {/* The recorder runs: the light behind its little window. */}
+              {playing && (
+                <svg aria-hidden viewBox="0 0 2127 1619" className={styles.running}>
+                  <polygon points="1297,287 1340,277.5 1376,289 1324,299" fill="#c9762a" fillOpacity="0.72" />
+                  <circle cx="1331" cy="306" r="4.5" fill="#ff3a22" />
+                </svg>
+              )}
               {/* The openings move. */}
               <OpeningsCanvas
                 engine={engine}
@@ -474,6 +538,8 @@ export default function HomeMenu() {
               sizes={HUB_SIZES}
               priority
               onLoad={onLit}
+              className={`${styles.lit} ${closer === hovered ? styles.closer : ""}`}
+              data-art={hovered}
               style={{
                 objectFit: "contain",
                 position: "absolute",
@@ -482,6 +548,47 @@ export default function HomeMenu() {
                 zIndex: 10,
               }}
             />
+          )}
+
+          {/* The panes of the television, clearer from close by. */}
+          {hovered === "tv" && (
+            <div
+              aria-hidden
+              data-art="tv"
+              className={`${styles.lit} ${styles.panes} ${closer === "tv" ? styles.closer : ""}`}
+            >
+              <Image src={HOVER_ART.tv} alt="" fill sizes={HUB_SIZES} loading="eager" style={{ objectFit: "contain" }} />
+            </div>
+          )}
+
+          {/* The reel of the large recorder: a round piece of its picture. */}
+          {hovered === "recorder" && (
+            <div aria-hidden style={{ ...PICTURE_BOX, pointerEvents: "none", zIndex: 11 }}>
+              <div data-reel className={`${styles.reel} ${playing ? styles.turning : ""}`}>
+                <div className={styles.reelPicture}>
+                  <Image src={HOVER_ART.recorder} alt="" fill sizes={HUB_SIZES} loading="eager" />
+                </div>
+              </div>
+              {playing && (
+                <svg viewBox="0 0 2127 1619" className={styles.running}>
+                  <defs>
+                    <radialGradient id="reel-light" gradientUnits="userSpaceOnUse" cx="1140" cy="722" r="125">
+                      <stop offset="0" stopColor="#ffab4e" stopOpacity="0.62" />
+                      <stop offset="0.35" stopColor="#ee8a2c" stopOpacity="0.4" />
+                      <stop offset="1" stopColor="#b85c14" stopOpacity="0.1" />
+                    </radialGradient>
+                    <radialGradient id="lamp-light">
+                      <stop offset="0" stopColor="#ff5a3c" stopOpacity="1" />
+                      <stop offset="0.24" stopColor="#ff2a14" stopOpacity="0.95" />
+                      <stop offset="0.36" stopColor="#ff2a14" stopOpacity="0.3" />
+                      <stop offset="1" stopColor="#ff2a14" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+                  <polygon points="1089,632 1244,648 1244,797 1086,782" fill="url(#reel-light)" />
+                  <circle cx="1139" cy="778" r="17" fill="url(#lamp-light)" />
+                </svg>
+              )}
+            </div>
           )}
 
           {/* Fetched once the room is there, so a tap lights at once. */}
@@ -499,7 +606,27 @@ export default function HomeMenu() {
           )}
 
           {/* === OPENINGS TO THE SPACES === */}
-          <OpeningZones engine={engine} onOpen={openSpace} />
+          <OpeningZones engine={engine} sound={sound} settled={settled} onOpen={openSpace} />
+
+          {/* The card is out: it is touched where it hangs. */}
+          {closer === "cv" && (
+            <div style={{ ...PICTURE_BOX, pointerEvents: "none", zIndex: 21 }}>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden
+                data-zone="cv"
+                // The drawer keeps the focus. Losing it puts the card away.
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerLeave={(e) => { if (e.pointerType !== "touch") onLeave(); }}
+                onClick={() => fadeOutAndNavigate(CV_URL)}
+                style={{
+                  ...CARD_BOX, position: "absolute", pointerEvents: "auto",
+                  background: "transparent", border: "none", cursor: "pointer",
+                }}
+              />
+            </div>
+          )}
 
           {/* === HOTZONES === */}
           {ZONES.map((z, i) => {
@@ -509,10 +636,13 @@ export default function HomeMenu() {
               "data-zone": z.id,
               tabIndex: inSpace ? -1 : undefined,
               onPointerEnter: (e: ReactPointerEvent) => {
-                if (e.pointerType !== "touch") onEnter(z.id);
+                if (e.pointerType !== "touch" && settled()) onEnter(z.id);
+              },
+              onPointerMove: (e: ReactPointerEvent) => {
+                if (e.pointerType !== "touch" && hovered !== z.id && settled()) onEnter(z.id);
               },
               onPointerLeave: (e: ReactPointerEvent) => {
-                if (e.pointerType !== "touch") onLeave();
+                if (e.pointerType !== "touch" && closer !== "cv") onLeave();
               },
               onFocus: () => {
                 if (!byTouch.current) onEnter(z.id);
@@ -547,7 +677,7 @@ export default function HomeMenu() {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                     e.preventDefault();
                     if (byTouch.current) tapZone(z);
-                    else fadeOutAndNavigate(z.target);
+                    else goTo(z);
                   }}
                 />
               );
@@ -561,8 +691,8 @@ export default function HomeMenu() {
                 {...shared}
                 onClick={() => {
                   if (byTouch.current) tapZone(z);
-                  else if (z.target === "recorder") playNextRecorderSound();
-                  else fadeOutAndNavigate(z.target);
+                  else if (z.target === "recorder") touchRecorder();
+                  else goTo(z);
                 }}
               />
             );
