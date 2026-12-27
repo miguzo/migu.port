@@ -40,6 +40,9 @@ const JOIN_MS = 220;
 /** The frame, once the eye has gone through it. */
 const PAST = 1.9;
 
+/** Once seated, the head turns to where it rests, unless a hand is there. */
+const REST_MS = 2200;
+
 /** Turning the head: how far for the hand, and how late. */
 const TURN = { mouse: 0.8, touch: 1.15 };
 const HEAVY = 0.3;
@@ -119,6 +122,8 @@ export default function Cafeteria(props: SpaceProps) {
      */
     let seat: "standing" | "asked" | "film" | "melt" | "sitting" = "standing";
     let seatAt = 0;
+    /** Since when the head turns by itself. 0: it does not. */
+    let restAt = 0;
     let blend: [number, number, number] = [1, 0, 0];
     let from = blend;
     /** Where the eye is on its way to the table, 0 to 1. */
@@ -296,6 +301,8 @@ export default function Cafeteria(props: SpaceProps) {
       seat = "melt";
       seatAt = now;
       from = blend;
+      // Not seen yet: it can be there at once.
+      if (!blend[2]) head.yaw = head.to.yaw = frame.rest;
     };
     const roll = (it: Film, now: number) => {
       seat = "film";
@@ -341,7 +348,10 @@ export default function Cafeteria(props: SpaceProps) {
         } else if (hasRound) {
           const b = Math.min(1, blend[2] + (dt * 1000) / JOIN_MS);
           blend = [0, 1 - b, b];
-          if (b === 1) seat = "sitting";
+          if (b === 1) {
+            seat = "sitting";
+            restAt = now;
+          }
         }
       } else if (seat === "melt") {
         const t = smooth(0, MELT_MS, now - seatAt);
@@ -359,6 +369,11 @@ export default function Cafeteria(props: SpaceProps) {
         blend = [0, 0, 1];
         film?.drop();
         film = null;
+        if (restAt) {
+          const t = smooth(0, REST_MS, now - restAt);
+          head.to.yaw = frame.rest * t;
+          if (t === 1) restAt = 0;
+        }
       }
     };
 
@@ -366,6 +381,7 @@ export default function Cafeteria(props: SpaceProps) {
     const turn = (dx: number, dy: number, touch: boolean) => {
       const k = (touch ? TURN.touch : TURN.mouse) / lens;
       const room = GIVE * 3;
+      restAt = 0;
       head.to.yaw = clamp(head.to.yaw - dx * k, -end.yaw - room, end.yaw + room);
       head.to.pitch = clamp(head.to.pitch + dy * k, -end.pitch - room, end.pitch + room);
     };
@@ -375,6 +391,7 @@ export default function Cafeteria(props: SpaceProps) {
     };
     const onDown = (e: PointerEvent) => {
       if (hand || e.button !== 0 || !arrivedAt || phase === "out") return;
+      restAt = 0;
       const touch = e.pointerType !== "mouse";
       const way = wayAt(e.clientX, e.clientY, touch);
       const at = { x: e.clientX, y: e.clientY };

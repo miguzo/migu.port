@@ -72,7 +72,7 @@ vec3 room(vec2 px,vec2 P){
     if(uBlend.z>0.) c+=uBlend.z*texture(uRound,.5+.5*angles(px)/HALF*vec2(1.,-1.)).rgb;
     c=glare(c);
   }
-  // This one already has its glare. Past its ends there is only light.
+  // This one already has its glare. The tear is never larger than it.
   if(uSeen<1.) c=mix(texture(uSlit,.5+.5*P/SLIT).rgb,c,uSeen);
   return c;
 }

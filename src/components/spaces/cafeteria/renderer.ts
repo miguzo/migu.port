@@ -18,7 +18,7 @@ export type Look = {
   pitch: number;
   /** From the hole, on the way, from the table. They add up to 1. */
   blend: readonly [number, number, number];
-  /** 0: only the slice of ceiling that the hub shows. */
+  /** 0: only the slice that the hub shows. */
   seen: number;
   /** 1: eyes that come out of the dark. */
   glare: number;

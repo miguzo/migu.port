@@ -34,11 +34,14 @@ const HY = (HX * 5) / 6;
 
 /**
  * What the flat pictures cover, as tangents of half angles. `see` is the part
- * a window may show.
+ * a window may show. `rest` is where the head turns by itself once seated: a
+ * narrow window would show the seats and hardly any of the table.
  */
-export type Frame = { hx: number; hy: number; see: { x: number; y: number }; suffix: string };
-export const WIDE: Frame = { hx: HX, hy: HY, see: { x: 0.767, y: 0.74 }, suffix: "" };
-export const TALL: Frame = { hx: (HX * 828) / 1680, hy: HY, see: { x: 0.455, y: 0.74 }, suffix: "-tall" };
+export type Frame = { hx: number; hy: number; see: { x: number; y: number }; rest: number; suffix: string };
+export const WIDE: Frame = { hx: HX, hy: HY, see: { x: 0.767, y: 0.74 }, rest: 0, suffix: "" };
+export const TALL: Frame = {
+  hx: (HX * 828) / 1680, hy: HY, see: { x: 0.455, y: 0.74 }, rest: (-14 * Math.PI) / 180, suffix: "-tall",
+};
 
 export const frameFor = (vw: number, vh: number) => (vw < vh * 0.62 ? TALL : WIDE);
 
@@ -51,10 +54,11 @@ export const ROUND = { yaw: (105 * Math.PI) / 180, pitch: (50 * Math.PI) / 180 }
 export const EDGE = (97.5 * Math.PI) / 180;
 
 /**
- * The slice of ceiling behind the strip in the hub: picture pixels around the
- * middle of the tear, and how much of the room they show.
+ * The slice of the room behind the strip in the hub: picture pixels around the
+ * middle of the tear, and how much of the room they show. Keep these the same
+ * as in the script that packs the pictures.
  */
-export const SLIT = { w: 150, h: 350, tangent: 0.325 / 150, up: 0.395, glare: 0.8 };
+export const SLIT = { w: 150, h: 350, tangent: 0.19 / 150, up: -0.04, glare: 0.35 };
 
 /** How far one can turn before the paper has come in from the side. */
 export function limits(f: number, vw: number, vh: number) {
