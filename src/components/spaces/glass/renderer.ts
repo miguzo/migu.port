@@ -1,13 +1,13 @@
-import { COPY, FULL, STAMP_FRAG, STAMP_VERT, STEP, VIEW, WATER_FRAG, WATER_VERT } from "./shaders";
+import { COPY, FILM_FRAG, FULL, STAMP_FRAG, STAMP_VERT, STEP, VIEW, WATER_FRAG, WATER_VERT } from "./shaders";
 import type { Pictures } from "./standins";
-import { MAX_DROPS, MAX_PUFFS, type Blow, type Layout, type Look, type Mark, type Move, type Surface } from "./surface";
+import { fromUnit, MAX_DROPS, MAX_PUFFS, OPENING, toUnit, type Blow, type Layout, type Look, type Move, type Stroke, type Surface } from "./surface";
 
 /** Texels of the glass itself, at most. The picture on top is full size. */
 const MAX_TEXELS = 720000;
 /** The water needs more: its light is in its edges. */
 const MAX_WATER = 1700000;
-/** Drying is slow: ten steps a second are enough, and exact in eight bits. */
-const DRY_EVERY = 0.1;
+/** Runs close slowly: a few steps a second are enough, and exact in eight bits. */
+const DRY_EVERY = 0.2;
 const MAX_STAMPS = 1024;
 
 type Program = { id: WebGLProgram; at: (name: string) => WebGLUniformLocation | null };
@@ -24,11 +24,12 @@ const WATER_UNIT = 9;
 
 export class GlassRenderer implements Surface {
   private gl: WebGL2RenderingContext;
-  private programs: Record<"step" | "stamp" | "water" | "copy" | "view", Program>;
+  private programs: Record<"step" | "stamp" | "film" | "water" | "copy" | "view", Program>;
   private full: WebGLVertexArrayObject;
   private stamps: WebGLVertexArrayObject;
   private stampBuffer: WebGLBuffer;
   private marks: number[] = [];
+  private films: number[] = [];
   private water: Sheet | null = null;
   private states: State[] = [];
   private textures: WebGLTexture[] = [];
@@ -41,7 +42,6 @@ export class GlassRenderer implements Surface {
   private first = true;
   private owed = 0;
   private blown: Blow | null = null;
-  private hand: { x: number; y: number; r: number } | null = null;
 
   /** Throws when WebGL 2 is not there. */
   constructor(private canvas: HTMLCanvasElement) {
@@ -52,6 +52,7 @@ export class GlassRenderer implements Surface {
     this.programs = {
       step: this.program(FULL, STEP),
       stamp: this.program(STAMP_VERT, STAMP_FRAG),
+      film: this.program(STAMP_VERT, FILM_FRAG),
       water: this.program(WATER_VERT, WATER_FRAG),
       copy: this.program(FULL, COPY),
       view: this.program(FULL, VIEW),
@@ -242,7 +243,7 @@ export class GlassRenderer implements Surface {
     for (const which of ["fog", "marks"] as const) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, which === "fog" ? this.states[0].fogOnly : this.states[0].marksOnly);
       gl.bindTexture(gl.TEXTURE_2D, old[0][which]);
-      gl.uniform1f(this.programs.copy.at("uSoft"), move && which === "fog" ? 1 : 0);
+      gl.uniform1f(this.programs.copy.at("uFresh"), move && which === "fog" ? move.fog : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     old.forEach((s) => this.drop(s));
@@ -250,14 +251,17 @@ export class GlassRenderer implements Surface {
 
   blow(b: Blow) { this.blown = b; }
 
-  keep(x: number, y: number, r: number) { this.hand = { x, y, r }; }
+  wipe(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, { seed, ran }: Stroke) {
+    this.marks.push(x0, y0, x1, y1, r0, r1, 0, 1);
+    this.films.push(x0, y0, x1, y1, r0, r1, seed, ran);
+  }
 
-  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full = 1) {
-    this.marks.push(x0, y0, x1, y1, r0, r1, by === "finger" ? 0 : 1, full);
+  run(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full: number) {
+    this.marks.push(x0, y0, x1, y1, r0, r1, 1, full);
   }
 
   /** Many small things into one texture. */
-  private stamp(which: "stamp" | "water", list: number[], into: WebGLFramebuffer, w: number, h: number) {
+  private stamp(which: "stamp" | "film" | "water", list: number[], into: WebGLFramebuffer, w: number, h: number) {
     const { gl } = this;
     const p = this.programs[which];
     gl.useProgram(p.id);
@@ -267,8 +271,8 @@ export class GlassRenderer implements Surface {
     gl.bindVertexArray(this.stamps);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stampBuffer);
     gl.enable(gl.BLEND);
-    // The deepest mark wins, so a line never shows its joints. Water adds up.
-    gl.blendEquation(which === "stamp" ? gl.MAX : gl.FUNC_ADD);
+    // The deepest mark and the thinnest film win, so a line never shows its joints. Water adds up.
+    gl.blendEquation(which === "stamp" ? gl.MAX : which === "film" ? gl.MIN : gl.FUNC_ADD);
     gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = 0; i < list.length; i += MAX_STAMPS * 8) {
       const part = new Float32Array(list.slice(i, i + MAX_STAMPS * 8));
@@ -282,7 +286,7 @@ export class GlassRenderer implements Surface {
     const { gl } = this;
     this.owed += dt;
     const dry = this.owed >= DRY_EVERY ? this.owed : 0;
-    const { blown: b, hand } = this;
+    const b = this.blown;
     // The marks of this frame can wait under a finger: nothing to work out.
     if (dry || b || this.first) {
       const p = this.programs.step;
@@ -294,7 +298,6 @@ export class GlassRenderer implements Surface {
       gl.uniform4f(p.at("uBlow"), b?.x ?? 0, b?.y ?? 0, b?.rx ?? 1, b?.ry ?? 1);
       gl.uniform1f(p.at("uRate"), b?.rate ?? 0);
       gl.uniform1f(p.at("uGentle"), b?.gentle ? 1 : 0);
-      gl.uniform4f(p.at("uKeep"), hand?.x ?? 0, hand?.y ?? 0, hand?.r ?? 1, hand ? 1 : 0);
       const [from, to] = this.states;
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.both);
       gl.viewport(0, 0, this.size.w, this.size.h);
@@ -305,11 +308,13 @@ export class GlassRenderer implements Surface {
       if (dry) this.owed = 0;
       this.first = false;
       this.blown = null;
-      this.hand = null;
     }
     if (!this.marks.length) return;
     this.stamp("stamp", this.marks, this.states[0].marksOnly, this.size.w, this.size.h);
     this.marks.length = 0;
+    if (!this.films.length) return;
+    this.stamp("film", this.films, this.states[0].fogOnly, this.size.w, this.size.h);
+    this.films.length = 0;
   }
 
   private bind(s: State) {
@@ -347,13 +352,16 @@ export class GlassRenderer implements Surface {
     gl.uniform1f(at("uRadius"), layout.radius);
     gl.uniform1f(at("uSeam"), Math.min(26, Math.min(pane.x, pane.y) * 0.4));
     // In the picture's own pixels, whatever size the browser was given.
-    gl.uniform3f(at("uHubAt"), look.hub.x, look.hub.y, look.hub.scale);
+    gl.uniformMatrix3fv(at("uOpening"), true, fromUnit(OPENING));
+    gl.uniformMatrix3fv(at("uUnit"), true, toUnit(look.frame));
     gl.uniform2f(at("uHubSize"), 2127, (2127 * this.hubSize.h) / this.hubSize.w);
-    gl.uniform3f(at("uAt"), look.at.x, look.at.y, look.at.zoom);
     gl.uniform3f(at("uFace"), look.face.x, look.face.y, look.face.scale);
     gl.uniform1f(at("uFar"), look.far);
     gl.uniform1f(at("uWarm"), look.warm);
     gl.uniform3f(at("uMine"), look.mine.x, look.mine.y, look.mine.on);
+    const mist = look.settled;
+    gl.uniform4f(at("uSettled"), mist?.x ?? 0, mist?.y ?? 0, mist?.r ?? 1, mist?.wide ?? 0);
+    gl.uniform1f(at("uOn"), mist?.on ?? 0);
     const puffs = new Float32Array(MAX_PUFFS * 4);
     look.puffs.slice(0, MAX_PUFFS).forEach((p, i) => puffs.set([p.age, p.length, p.strength, p.seed], i * 4));
     gl.uniform4fv(at("uPuffs[0]"), puffs);

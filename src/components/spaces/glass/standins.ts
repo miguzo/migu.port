@@ -29,6 +29,8 @@ export const FACE_SRC = "/next/image/spaces/glass/face.webp";
 export const FACE_CENTRE = { x: 1303, y: 590 };
 export const FACE_HEIGHT = 285;
 export const EYES = [{ x: 1263, y: 596 }, { x: 1338, y: 595 }];
+/** The edge of the desk, reflected in the glass across her: y at x, and its slope. */
+export const SEAM = { x: 1220, y: 601.5, slope: 0.0735 };
 export const VEILED = 4;
 
 type Plane = Float32Array;
@@ -109,12 +111,12 @@ export function paintMask(w: number, h: number, outline: readonly (readonly [num
     const Y = ((Math.floor(i / w) + 0.5) / h) * FACE.h + FACE.y;
     // The edge of the chair has a light on it. Its shadow starts above that.
     const inside = step(0.52, 0.93, deep[i]);
-    // The seam that the glass reflects crosses her, and ends in the dark.
-    const seam = Math.exp(-(((Y - 601 - (X - 1205) * 0.073) / 9) ** 2));
-    const round = Math.hypot((X - 1303) / (104 + 50 * seam), (Y - 594) / 196);
+    const round = Math.hypot((X - 1303) / 104, (Y - 594) / (Y < 594 ? 160 : 196));
+    // The chair stands before her chin. Up close there is no chair: she ends in the dark.
+    const chin = step(737, 712, Y);
     out[i * 4] = 255 * (1 - edge[i]);
     out[i * 4 + 1] = 255 * inside;
-    out[i * 4 + 2] = 255 * inside * step(1.15, 0.6, round) * step(1208, 1236, X);
+    out[i * 4 + 2] = 255 * inside * step(1.15, 0.6, round) * step(1208, 1236, X) * chin;
     out[i * 4 + 3] = 255;
   }
   return toData(out, w, h);

@@ -7,7 +7,9 @@ import { breathing } from "./glass/her";
 import { GlassRenderer } from "./glass/renderer";
 import { GlassSound } from "./glass/sound";
 import { FACE_SRC, pictures } from "./glass/standins";
-import { approach, arrange, type Look, type Move, type Surface } from "./glass/surface";
+import { approach, arrange, type Look, type Move, type Stroke, type Surface } from "./glass/surface";
+import { shape } from "./glass/trace";
+import { leaveOnGlass } from "@/components/hub/traces";
 import styles from "./glass/glass.module.css";
 
 /** carsnew.png, whatever size the browser was given. */
@@ -21,9 +23,19 @@ const FADE_MS = 500;
 const TAKEOVER_MS = 180;
 const LOAD_LIMIT_MS = 15000;
 
-/** A breath: how long there is air, and how long before it is heard. */
+/** A breath: how long there is air. */
 const BREATH_S = 2.5;
-const HEARD_S = 0.13;
+/** She is seen first. Then the visitor's own breath takes the whole glass. */
+const SEEN_MS = 350;
+const ARRIVE_S = 2.5;
+/** Hers dries by itself. */
+const STAYS_S = 5;
+const DRIES_S = 11;
+/** How much of her mouth must be free before her breath can reach the glass. */
+const FREE = 0.6;
+/** A slow finger is thin, a fast one is a flat hand: pixels a second, and how wide. */
+const FAST = { mouse: [520, 1300], touch: [360, 950] };
+const PALM = 3.8;
 /** Shorter than this and without moving, a press is a tap. */
 const TAP_S = 0.35;
 /** A finger that has gone this far is writing. */
@@ -56,10 +68,13 @@ const picture = (src: string) =>
   });
 
 type Press = {
-  id: number; since: number; slop: number;
+  id: number; since: number; slop: number; fast: number[];
   /** Where it began, and where it is, on the glass. */
   x0: number; y0: number; x: number; y: number; at: number;
   writes: boolean; heard: boolean; speed: number;
+  /** Half its width on the glass. */
+  r: number;
+  stroke: Stroke;
 };
 
 export default function Glass(props: SpaceProps) {
@@ -90,8 +105,7 @@ export default function Glass(props: SpaceProps) {
     let raf = 0;
     let surface: Surface | null = null;
     let fitted = false;
-    let laid = false;
-    let layout = arrange(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+    let layout = arrange(window.innerWidth, window.innerHeight);
     const sound = new GlassSound(audio);
     const across = (x: number) => clamp((x / layout.pane.w) * 1.4 - 0.7, -0.7, 0.7);
     const water = new Water(reduced, (x) => sound.drop(across(x)));
@@ -105,8 +119,9 @@ export default function Glass(props: SpaceProps) {
     let far = 0;
     let farFrom = 1;
     let press: Press | null = null;
-    /** What is left of a breath after the finger went. */
-    let puff: null | { x: number; y: number; r: number; until: number; rate: number } = null;
+    /** When the visitor's first breath began, and when hers did, on this clock. */
+    let arrived = -1;
+    let hers = { state: "waits" as "waits" | "free" | "there", since: 0, length: 1 };
     let warm = 0;
     let onLeather = false;
     const mouse = { x: 0, y: 0, seen: false, over: false };
@@ -131,19 +146,18 @@ export default function Glass(props: SpaceProps) {
     const fit = () => {
       const old = layout.pane;
       const known = !!surface && fitted;
-      layout = arrange(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+      layout = arrange(window.innerWidth, window.innerHeight);
       const { x, y, w, h } = layout.pane;
       const q = QUALITY[quality];
       // The window changed, or the phone was turned. What is on the glass keeps
       // its place around the middle and is never stretched.
       let move: Move | undefined;
       if (known && (old.w !== w || old.h !== h)) {
-        const s = clamp(Math.min(w / old.w, h / old.h), 0.55, 1);
-        move = { x: (w - old.w * s) / 2, y: (h - old.h * s) / 2, s };
+        const s = clamp(Math.min(w / old.w, h / old.h), 0.5, 2);
+        move = { x: (w - old.w * s) / 2, y: (h - old.h * s) / 2, s, fog: arrived < 0 ? 0 : 0.95 };
       }
       surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move);
-      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1 }, layout.worn);
-      if (surface && !known && !laid) { laid = true; water.old(surface); }
+      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1, fog: 0 }, layout.worn);
       if (move && press) { press.x = press.x * move.s + move.x; press.y = press.y * move.s + move.y; }
       fitted = !!surface;
       paneEl.style.transform = `translate(${x}px, ${y}px)`;
@@ -188,6 +202,7 @@ export default function Glass(props: SpaceProps) {
       if (phase === "back" || gone) return;
       if (phase === "load") { finish(); return; }
       lift(false);
+      leaveOnGlass(shape(water, layout.pane));
       phase = "back";
       since = performance.now();
       farFrom = far;
@@ -201,17 +216,18 @@ export default function Glass(props: SpaceProps) {
     go.current = { back };
 
     // ---------- A FINGER ON THE GLASS ----------
-    const wipe = (p: Press, x: number, y: number, now: number) => {
+    const wipe = (p: Press, x: number, y: number) => {
       const d = Math.hypot(x - p.x, y - p.y);
       if (d < 0.5) return;
-      const dt = Math.max(0.004, now - p.at);
-      p.speed += (d / dt - p.speed) * 0.35;
-      const r = layout.finger * clamp(1.08 - p.speed / 9000, 0.86, 1.08);
-      surface!.mark("finger", p.x, p.y, r, x, y, r);
+      // The hand opens and closes over some way, or the line would have steps.
+      const want = layout.finger * (1 + (PALM - 1) * smooth(p.fast[0], p.fast[1], p.speed));
+      const r = p.r + (want - p.r) * (1 - Math.exp(-d / 34));
+      surface!.wipe(p.x, p.y, p.r, x, y, r, p.stroke);
+      p.stroke.ran += d;
+      p.r = r;
       water.wipe(p.x, p.y, x, y, r);
       p.x = x;
       p.y = y;
-      p.at = now;
     };
 
     const onDown = (e: PointerEvent) => {
@@ -221,9 +237,10 @@ export default function Glass(props: SpaceProps) {
       const y = e.clientY - layout.pane.y;
       press = {
         id: e.pointerId, since: now, slop: e.pointerType === "mouse" ? SLOP.mouse : SLOP.touch,
-        x0: x, y0: y, x, y, at: now, writes: false, heard: false, speed: 0,
+        fast: e.pointerType === "mouse" ? FAST.mouse : FAST.touch,
+        x0: x, y0: y, x, y, at: now, writes: false, heard: false, speed: 0, r: layout.finger,
+        stroke: { seed: Math.random(), ran: 0 },
       };
-      puff = null;
       try { paneEl.setPointerCapture(e.pointerId); } catch { /* already up */ }
     };
 
@@ -238,6 +255,12 @@ export default function Glass(props: SpaceProps) {
       const now = time();
       const { w, h } = layout.pane;
       const steps = e.getCoalescedEvents?.() ?? [];
+      if (p.writes || Math.hypot(e.clientX - layout.pane.x - p.x0, e.clientY - layout.pane.y - p.y0) >= p.slop) {
+        // Measured once for all the steps that arrive together, from where it last was.
+        const dt = Math.max(0.004, now - p.at);
+        const v = Math.hypot(e.clientX - layout.pane.x - p.x, e.clientY - layout.pane.y - p.y) / dt;
+        p.speed += (v - p.speed) * (1 - Math.exp(-dt / 0.06));
+      }
       for (const s of steps.length ? steps : [e]) {
         // The leather stops a finger, it does not swallow the line.
         const x = clamp(s.clientX - layout.pane.x, 2, w - 2);
@@ -245,12 +268,12 @@ export default function Glass(props: SpaceProps) {
         if (!p.writes) {
           if (Math.hypot(x - p.x0, y - p.y0) < p.slop) continue;
           p.writes = true;
-          p.at = now - 0.016;
           sound.hush();
           water.begin();
         }
-        wipe(p, x, y, now);
+        wipe(p, x, y);
       }
+      if (p.writes) p.at = now;
     };
 
     /** The finger leaves. `real`: it was the visitor who lifted it. */
@@ -266,13 +289,9 @@ export default function Glass(props: SpaceProps) {
       } else if (real) {
         // What a finger leaves when it only rested there.
         const r = layout.finger * 1.15;
-        surface!.mark("finger", p.x, p.y, r, p.x, p.y, r);
-        const held = now - p.since;
-        if (held < TAP_S) {
-          if (!p.heard) sound.breathe();
-          puff = { x: p.x, y: p.y, r: 90, until: now + 0.6, rate: 1 };
-        }
-        if (held < BREATH_S * 0.6) setTimeout(() => { if (!press) sound.hush(); }, held < TAP_S ? 420 : 0);
+        surface!.wipe(p.x, p.y, r, p.x, p.y, r, p.stroke);
+        water.tap(p.x, p.y, r);
+        if (p.heard && now - p.since < BREATH_S * 0.6) sound.hush();
       } else sound.hush();
     };
     const onUp = (e: PointerEvent) => {
@@ -313,27 +332,34 @@ export default function Glass(props: SpaceProps) {
         surface!.blow({ gentle, ...b });
         water.blow(b, dt);
       };
-      if (p) {
-        const r = reach() * 1.3;
-        surface!.keep(p.x, p.y, r);
-        water.keep(p.x, p.y, r);
-      }
       if (p && !p.writes) {
-        const t = now - p.since;
-        if (t > HEARD_S && !p.heard) { p.heard = true; sound.breathe(); }
-        if (t < BREATH_S) {
-          // It grows out from the finger. At first it spares what is written.
+        // It grows out from the finger, and closes what was open there.
+        const t = now - p.since - TAP_S;
+        if (t > 0 && !p.heard) { p.heard = true; sound.breathe(); }
+        if (t > 0 && t < BREATH_S) {
           const grow = 1 - Math.exp(-t * 1.5);
-          give(p.x, p.y, 52 + (reach() - 52) * grow, 1.25 * (1 - smooth(BREATH_S * 0.7, BREATH_S, t)), t < TAP_S);
+          give(p.x, p.y, 52 + (reach() - 52) * grow, 1.25 * (1 - smooth(BREATH_S * 0.7, BREATH_S, t)), false);
         }
-      } else if (p) {
-        // Writing on clear glass would not show: the breath comes along.
-        const thin = 1 - smooth(0.35, 0.8, water.fogAt(p.x, p.y));
-        if (thin > 0) give(p.x, p.y, 138, 1.5 * thin, true);
-      } else if (puff) {
-        if (now > puff.until) puff = null;
-        else give(puff.x, puff.y, puff.r, puff.rate, true);
+      } else if (arrived >= 0 && now - arrived < ARRIVE_S) {
+        const { w, h } = layout.pane;
+        const k = (now - arrived) / ARRIVE_S;
+        give(w * 0.5, h * 0.56, Math.hypot(w, h) * (0.26 + 1.6 * k * k), 0.3 + 0.9 * k, true);
       }
+    };
+
+    /** Once, after her mouth is free, a breath of hers reaches the glass. She does not know. */
+    const settle = (now: number): Look["settled"] => {
+      const { mouth, face, pane: { w, h } } = layout;
+      if (hers.state === "waits" && arrived >= 0 && now - arrived > ARRIVE_S
+        && water.wiped(mouth.x, mouth.y, 36 * face.scale, 20 * face.scale) > FREE) hers = { ...hers, state: "free" };
+      if (hers.state !== "there") return null;
+      const t = now - hers.since;
+      if (t > hers.length + STAYS_S + DRIES_S) return null;
+      return {
+        x: clamp(mouth.x, 0, w), y: clamp(mouth.y, 0, h) + 6 * face.scale, r: 118 * face.scale,
+        wide: 1 - (1 - clamp(t / (hers.length * 1.3), 0, 1)) ** 2,
+        on: 1 - clamp((t - hers.length - STAYS_S) / DRIES_S, 0, 1),
+      };
     };
 
     // ---------- A PICTURE THAT IS TOO SLOW ----------
@@ -377,6 +403,10 @@ export default function Glass(props: SpaceProps) {
         if (k === 1) { finish(); return; }
       }
 
+      if (arrived < 0 && phase !== "back" && t > (direct || reduced ? 900 : TAKEOVER_MS + NEAR_MS * 0.8) + SEEN_MS) {
+        arrived = now;
+        sound.breathe();
+      }
       breathe(now, dt);
       water.step(dt, surface!, now);
       if (press) {
@@ -393,6 +423,7 @@ export default function Glass(props: SpaceProps) {
       if (newest && newest.n !== heardHer && phase !== "back") {
         heardHer = newest.n;
         if (newest.age < 0.25) sound.exhale(newest);
+        if (hers.state === "free" && newest.age < 0.25) hers = { state: "there", since: now, length: newest.length };
       }
 
       // ---------- WHERE THE EYES ARE ----------
@@ -412,7 +443,7 @@ export default function Glass(props: SpaceProps) {
       const seen = approach(layout, pictureNow.current(), PICTURE_W, far);
       seen.face.x += eye.x * far;
       seen.face.y += eye.y * far;
-      const look: Look = { ...seen, far, puffs, mine, drops: water.drops, warm };
+      const look: Look = { ...seen, far, puffs, settled: settle(now), mine, drops: water.drops, warm };
       surface!.draw(look);
       if (first) { first = false; el.dataset.ready = "1"; }
     };

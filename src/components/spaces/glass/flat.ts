@@ -1,7 +1,7 @@
 import { GLASS } from "@/components/hub/geometry";
 import { HER_LIGHT } from "./shaders";
-import { FACE, FACE_CENTRE, TILE, type Pictures } from "./standins";
-import { CLOSE_S, DRY_S, HOLD_S, OLD_BREATH, RUN_S, type Blow, type Drop, type Layout, type Look, type Mark, type Move, type Puff, type Surface } from "./surface";
+import { FACE, FACE_CENTRE, SEAM, TILE, type Pictures } from "./standins";
+import { extent, OPENING, RUN_S, type Blow, type Drop, type Layout, type Look, type Move, type Puff, type Settled, type Surface } from "./surface";
 
 /**
  * The glass without WebGL 2: fog as a small grid of numbers, lines and runs cut
@@ -18,7 +18,7 @@ const PICTURE_W = 2127;
 const PAGE = "#1a1a1b";
 const DARK = "#030303";
 
-type Line = { x0: number; y0: number; x1: number; y1: number; r: number; on: number };
+const HOLE = extent(OPENING);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const step = (a: number, b: number, v: number) => {
@@ -51,8 +51,8 @@ export class FlatGlass implements Surface {
   private cols = 0;
   private rows = 0;
   private fog = new Float32Array(0);
-  private hold = new Float32Array(0);
-  private lines: Line[] = [];
+  /** Where the fog was wiped, in window pixels. */
+  private open = sheet();
   /** Where water ran, in window pixels, and how long ago the last of it was. */
   private runs = sheet();
   private bank = sheet();
@@ -69,7 +69,6 @@ export class FlatGlass implements Surface {
   private owed = 0;
   private unpainted = 0;
   private blows: Blow[] = [];
-  private hand: { x: number; y: number; r: number } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private art: Pictures, private hub: HTMLImageElement) {
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -90,6 +89,15 @@ export class FlatGlass implements Surface {
       const on = this.art.mask.data[i + part] / 255;
       for (let j = 0; j < 3; j++) image.data[i + j] = Math.min(255, image.data[i + j] * light);
       image.data[i + 3] = 255 * on;
+    }
+    // The desk reflected across her is not there any more up close.
+    if (part === 2) for (let x = 0; x < FACE.w; x++) {
+      const y = Math.round(SEAM.y + (x + FACE.x - SEAM.x) * SEAM.slope - FACE.y);
+      for (let d = -4; d <= 5; d++) for (let j = 0; j < 3; j++) {
+        const from = image.data[((y - 5) * FACE.w + x) * 4 + j];
+        const to = image.data[((y + 6) * FACE.w + x) * 4 + j];
+        image.data[((y + d) * FACE.w + x) * 4 + j] = from + ((to - from) * (d + 5)) / 11;
+      }
     }
     k.putImageData(image, 0, 0);
     return c;
@@ -117,9 +125,9 @@ export class FlatGlass implements Surface {
     return this.art.noise.data[((Math.floor(y) & (n - 1)) * n + (Math.floor(x) & (n - 1))) * 4 + c] / 255;
   }
 
-  resize(layout: Layout, dpr: number, _texels?: number, move: Move = { x: 0, y: 0, s: 1 }) {
+  resize(layout: Layout, dpr: number, _texels?: number, move: Move = { x: 0, y: 0, s: 1, fog: 0 }) {
     const old = this.layout as Layout | undefined;
-    const { cols, rows, fog, hold } = this;
+    const { cols, rows, fog } = this;
     this.layout = layout;
     this.dpr = Math.min(dpr, MAX_DPR);
     this.canvas.width = Math.round(layout.w * this.dpr);
@@ -127,45 +135,27 @@ export class FlatGlass implements Surface {
     this.cols = Math.ceil(layout.pane.w / CELL);
     this.rows = Math.ceil(layout.pane.h / CELL);
     const { x: mx, y: my, s } = move;
-    const carry = (from: Float32Array, fresh: (x: number, y: number) => number) =>
-      Float32Array.from({ length: this.cols * this.rows }, (_, i) => {
-        const x = i % this.cols;
-        const y = Math.floor(i / this.cols);
-        if (!old) return fresh(x, y);
-        const X = Math.floor((x * CELL - mx) / s / CELL);
-        const Y = Math.floor((y * CELL - my) / s / CELL);
-        return X < 0 || Y < 0 || X >= cols || Y >= rows ? 0 : from[Y * cols + X];
-      });
-    // Somebody was here before: what is left of a breath.
-    const { w, h } = layout.pane;
-    const k = Math.min(w, h);
-    const at = w > h ? OLD_BREATH.wide : OLD_BREATH.tall;
-    const c = { x: w * at.x, y: h * at.y };
-    const breath = (x: number, y: number) => 0.6 * (1 - step(0.15, 1.05,
-      Math.hypot((x * CELL - c.x) / (k * 0.3), (y * CELL - c.y) / (k * 0.25)) + (this.noise(x * 2.4, y * 2.4, 0) - 0.5) * 0.3));
-    this.fog = carry(fog, (x, y) => {
-      const d = Math.min(x, y, this.cols - 1 - x, this.rows - 1 - y) * CELL;
-      return Math.max(breath(x, y), 0.32 * step(70, -14, d + (this.noise(x * 2.4, y * 2.4, 0) - 0.5) * 84));
+    this.fog = Float32Array.from({ length: this.cols * this.rows }, (_, i) => {
+      const X = Math.floor(((i % this.cols) * CELL - mx) / s / CELL);
+      const Y = Math.floor((Math.floor(i / this.cols) * CELL - my) / s / CELL);
+      return X < 0 || Y < 0 || X >= cols || Y >= rows ? move.fog : fog[Y * cols + X];
     });
-    this.hold = carry(hold, (x, y) => (breath(x, y) > 0.01 ? 2 : 0));
-    for (const l of this.lines) {
-      l.x0 = l.x0 * s + mx;
-      l.x1 = l.x1 * s + mx;
-      l.y0 = l.y0 * s + my;
-      l.y1 = l.y1 * s + my;
-      l.r *= s;
-    }
+    const { w, h } = layout.pane;
     this.small.width = this.cols;
     this.small.height = this.rows;
     this.layer.width = Math.round(w * this.dpr);
     this.layer.height = Math.round(h * this.dpr);
-    const before = this.runs;
-    this.runs = sheet(this.layer.width, this.layer.height);
-    if (old && before.width > 1) {
-      const r = pen(this.runs);
-      r.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      r.drawImage(before, mx, my, old.pane.w * s, old.pane.h * s);
-    }
+    const again = (before: HTMLCanvasElement) => {
+      const now = sheet(this.layer.width, this.layer.height);
+      if (old && before.width > 1) {
+        const c = pen(now);
+        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        c.drawImage(before, mx, my, old.pane.w * s, old.pane.h * s);
+      }
+      return now;
+    };
+    this.runs = again(this.runs);
+    this.open = again(this.open);
     this.stale = true;
     this.leather();
   }
@@ -225,28 +215,31 @@ export class FlatGlass implements Surface {
 
   blow(b: Blow) { this.blows.push(b); }
 
-  keep(x: number, y: number, r: number) { this.hand = { x, y, r }; }
-
-  mark(by: Mark, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full = 1) {
-    this.stale = true;
-    if (by === "finger") {
-      this.lines.push({ x0, y0, x1, y1, r: (r0 + r1) / 2, on: 1 });
-      return;
-    }
-    this.ran = 0;
-    const c = pen(this.runs);
+  private line(on: HTMLCanvasElement, x0: number, y0: number, x1: number, y1: number, wide: number, alpha: number) {
+    const c = pen(on);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.globalCompositeOperation = "source-over";
     c.lineCap = "round";
     c.strokeStyle = "#000";
-    c.lineWidth = r0 + r1;
+    c.lineWidth = wide;
     c.beginPath();
     c.moveTo(x0, y0);
     c.lineTo(x1, y1 + 0.01);
-    // Short pieces lie over each other: each gives only its part.
-    c.globalAlpha = 1 - (1 - Math.min(full, 0.999)) ** Math.min(1, Math.hypot(x1 - x0, y1 - y0) / (r0 + r1));
+    c.globalAlpha = alpha;
     c.stroke();
     c.globalAlpha = 1;
+    this.stale = true;
+  }
+
+  /** No streaks here: the film a hand leaves is the same everywhere. */
+  wipe(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
+    this.line(this.open, x0, y0, x1, y1, r0 + r1, 1);
+  }
+
+  run(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number, full: number) {
+    this.ran = 0;
+    // Short pieces lie over each other: each gives only its part.
+    this.line(this.runs, x0, y0, x1, y1, r0 + r1, 1 - (1 - Math.min(full, 0.999)) ** Math.min(1, Math.hypot(x1 - x0, y1 - y0) / (r0 + r1)));
   }
 
   /** Every cell in an ellipse with a ragged edge. */
@@ -272,38 +265,42 @@ export class FlatGlass implements Surface {
     c.globalAlpha = 1;
   }
 
+  /** A new breath covers what was there. */
+  private close(b: Blow, k: number) {
+    for (const from of [this.open, this.runs]) {
+      const c = pen(from);
+      c.setTransform(this.dpr * b.rx, 0, 0, this.dpr * b.ry, this.dpr * b.x, this.dpr * b.y);
+      const g = c.createRadialGradient(0, 0, 0.35, 0, 0, 1);
+      g.addColorStop(0, "#000");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      c.globalCompositeOperation = "destination-out";
+      // Eight bits: less than this would take nothing away.
+      c.globalAlpha = clamp(k * 1.8, 0.02, 1);
+      c.fillStyle = g;
+      c.fillRect(-1, -1, 2, 2);
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = "source-over";
+    }
+  }
+
   step(dt: number) {
     for (const b of this.blows) {
       this.inside(b, (i, k) => {
         this.fog[i] = Math.max(this.fog[i], Math.min(k, this.fog[i] + b.rate * dt));
-        this.hold[i] = Math.max(this.hold[i], Math.min(1, k * 4));
       });
-      // A new breath covers what was there.
-      if (!b.gentle) for (const l of this.lines) if (Math.hypot((l.x0 - b.x) / b.rx, (l.y0 - b.y) / b.ry) < 0.85) l.on -= b.rate * dt * 0.8;
+      if (!b.gentle) this.close(b, b.rate * dt * 0.8);
       this.stale = true;
     }
     this.blows = [];
     this.owed += dt;
     this.unpainted += dt;
     if (this.owed < FADE_EVERY) return;
-    const { cols, rows, owed, fog, hold, hand } = this;
-    if (hand) {
-      this.inside({ x: hand.x, y: hand.y, rx: hand.r, ry: hand.r, rate: 0 }, (i, k) => { if (fog[i] > 0.12) hold[i] = Math.max(hold[i], Math.min(1, k * 1.4)); });
-      this.hand = null;
-    }
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const i = y * cols + x;
-      hold[i] = Math.max(0, hold[i] - owed / HOLD_S);
-      if (!fog[i]) continue;
-      // In patches, the way a window dries.
-      const patch = 0.35 + 1.3 * this.noise(x * 4.5, y * 4.5, 1);
-      fog[i] = Math.max(0, fog[i] - (owed * patch * (1 - step(0, 0.8, hold[i]))) / DRY_S);
-    }
-    for (const l of this.lines) l.on -= owed / CLOSE_S;
-    this.lines = this.lines.filter((l) => l.on > 0.02);
+    const { owed } = this;
+    if (this.ran === Infinity) { this.owed = 0; return; }
     const before = this.ran;
     this.ran += owed;
     if (this.ran > RUN_S * 0.6) this.fade(this.ran > RUN_S && before <= RUN_S ? 1 : (owed * 2.5) / RUN_S);
+    if (this.ran > RUN_S) this.ran = Infinity;
     this.stale = true;
     this.owed = 0;
   }
@@ -337,50 +334,38 @@ export class FlatGlass implements Surface {
       c.fillStyle = grain;
       c.fillRect(0, 0, pane.w, pane.h);
     }
-    c.lineCap = "round";
-    const lines = (wider: number, k: number) => {
-      for (const l of this.lines) {
-        const open = step(0.04, 0.6, l.on);
-        c.globalAlpha = open * k;
-        c.lineWidth = Math.max(0.5, l.r * 2 * (0.62 + 0.38 * open) + wider);
-        c.beginPath();
-        c.moveTo(l.x0, l.y0);
-        // A point still has to leave a round mark.
-        c.lineTo(l.x1 + (l.x0 === l.x1 && l.y0 === l.y1 ? 0.01 : 0), l.y1);
-        c.stroke();
-      }
-    };
+    // The water that a finger pushes to the lower edge, then what it opened.
     c.globalCompositeOperation = "source-atop";
-    c.strokeStyle = "rgb(150,156,158)";
-    lines(2.4, 0.5);
+    c.globalAlpha = 0.5;
+    c.drawImage(this.edge(this.open, "rgb(150,156,158)", 0), 0, 1.6, pane.w, pane.h);
+    c.globalAlpha = 0.93;
     c.globalCompositeOperation = "destination-out";
-    c.strokeStyle = "#000";
-    lines(0, 0.95);
+    c.drawImage(this.open, 0, 0, pane.w, pane.h);
     c.globalAlpha = 1;
     c.drawImage(this.runs, 0, 0, pane.w, pane.h);
     // Clear water: a little light in it, one dark bank, one thin bright one.
     c.globalCompositeOperation = "source-over";
-    c.drawImage(this.edge("rgba(120,130,133,.13)", 0), 0, 0, pane.w, pane.h);
-    c.drawImage(this.edge("rgba(0,0,0,.5)", 1.6), 0, 0, pane.w, pane.h);
-    c.drawImage(this.edge("rgba(172,181,183,.6)", -1.1), 0, 0, pane.w, pane.h);
+    c.drawImage(this.edge(this.runs, "rgba(120,130,133,.13)", 0), 0, 0, pane.w, pane.h);
+    c.drawImage(this.edge(this.runs, "rgba(0,0,0,.5)", 1.6), 0, 0, pane.w, pane.h);
+    c.drawImage(this.edge(this.runs, "rgba(172,181,183,.6)", -1.1), 0, 0, pane.w, pane.h);
   }
 
-  /** The runs in one colour. With `off`, only the bank that far from the middle. */
-  private edge(colour: string, off: number) {
+  /** One of them in one colour. With `off`, only the bank that far from the middle. */
+  private edge(from: HTMLCanvasElement, colour: string, off: number) {
     const b = this.bank;
-    if (b.width !== this.runs.width || b.height !== this.runs.height) {
-      b.width = this.runs.width;
-      b.height = this.runs.height;
+    if (b.width !== from.width || b.height !== from.height) {
+      b.width = from.width;
+      b.height = from.height;
     }
     const c = pen(b);
     c.globalCompositeOperation = "copy";
-    c.drawImage(this.runs, 0, 0);
+    c.drawImage(from, 0, 0);
     c.globalCompositeOperation = "source-in";
     c.fillStyle = colour;
     c.fillRect(0, 0, b.width, b.height);
     if (off) {
       c.globalCompositeOperation = "destination-out";
-      c.drawImage(this.runs, off * this.dpr, off * 0.4 * this.dpr);
+      c.drawImage(from, off * this.dpr, off * 0.4 * this.dpr);
     }
     return b;
   }
@@ -434,6 +419,18 @@ export class FlatGlass implements Surface {
     }
   }
 
+  /** Her breath on her side. No finger reaches it: it lies under everything else. */
+  private settled(c: CanvasRenderingContext2D, m: Settled, ox: number, oy: number) {
+    for (let i = 0; i < 7; i++) {
+      // A few soft pieces, so that its rim is not a circle. The outer ones dry first.
+      const a = i * 2.4;
+      const off = i ? 0.42 : 0;
+      const on = clamp(m.on * (i ? 1.5 : 1) - (i ? 0.5 * this.noise(i * 17, 5, 0) : 0), 0, 1) * Math.min(1, m.wide * 2);
+      const r = m.r * (i ? 0.62 : 0.95) * (0.35 + 0.65 * m.wide);
+      this.point(c, ox + m.x + Math.cos(a) * m.r * off * m.wide, oy + m.y + Math.sin(a) * m.r * off * m.wide, r, "104,112,115", on * 1.1);
+    }
+  }
+
   private her(c: CanvasRenderingContext2D, look: Look) {
     const { x, y, scale: s } = look.face;
     const place = [x + (FACE.x - FACE_CENTRE.x) * s, y + (FACE.y - FACE_CENTRE.y) * s, FACE.w * s, FACE.h * s] as const;
@@ -454,19 +451,24 @@ export class FlatGlass implements Surface {
     const c = this.ctx;
     const { w, h, pane, radius } = this.layout;
     const { dpr } = this;
-    const close = step(0.6, 0.95, look.far);
+    const close = step(0.4, 0.92, look.far);
+    const at = extent(look.frame);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.globalAlpha = 1;
     if (close < 1) {
-      const k = look.hub.scale;
+      // Without the slant of the desk, which a canvas cannot take away.
+      const kx = at.w / HOLE.w;
+      const ky = at.h / HOLE.h;
+      const hx = at.x - HOLE.x * kx;
+      const hy = at.y - HOLE.y * ky;
       c.fillStyle = PAGE;
       c.fillRect(0, 0, w, h);
-      c.drawImage(this.hub, look.hub.x, look.hub.y, PICTURE_W * k, ((PICTURE_W * this.hub.naturalHeight) / this.hub.naturalWidth) * k);
+      c.drawImage(this.hub, hx, hy, PICTURE_W * kx, ((PICTURE_W * this.hub.naturalHeight) / this.hub.naturalWidth) * ky);
       if (look.far > 0) {
         // The picture is a sheet with a hole in it, and she is further away.
         c.save();
         c.beginPath();
-        for (const [x, y] of GLASS) c.lineTo(look.hub.x + x * k, look.hub.y + y * k);
+        for (const [x, y] of GLASS) c.lineTo(hx + x * kx, hy + y * ky);
         c.closePath();
         c.clip();
         c.globalAlpha = step(0, 0.05, look.far);
@@ -478,10 +480,11 @@ export class FlatGlass implements Surface {
     }
     if (close <= 0) return;
     if (this.stale && this.unpainted >= PAINT_EVERY) this.paint();
-    const z = look.at.zoom;
+    const zx = at.w / pane.w;
+    const zy = at.h / pane.h;
     const cx = pane.x + pane.w / 2;
     const cy = pane.y + pane.h / 2;
-    const glass = () => c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (look.at.x - cx * z), dpr * (look.at.y - cy * z));
+    const glass = () => c.setTransform(dpr * zx, 0, 0, dpr * zy, dpr * (at.x - cx * zx), dpr * (at.y - cy * zy));
     c.save();
     glass();
     rounded(c, pane.x, pane.y, pane.w, pane.h, radius);
@@ -492,6 +495,7 @@ export class FlatGlass implements Surface {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.her(c, look);
     glass();
+    if (look.settled) this.settled(c, look.settled, pane.x, pane.y);
     c.drawImage(this.layer, pane.x, pane.y, pane.w, pane.h);
     for (const d of look.drops) this.water(c, d, pane.x, pane.y);
     this.point(c, pane.x + look.mine.x, pane.y + look.mine.y, this.layout.finger * 2.6, "150,146,142", look.mine.on * 0.6);
@@ -509,6 +513,6 @@ export class FlatGlass implements Surface {
   }
 
   dispose() {
-    for (const c of [this.small, this.layer, this.runs, this.bank, this.frame, this.grain, this.wide, this.only]) c.width = c.height = 0;
+    for (const c of [this.small, this.layer, this.runs, this.open, this.bank, this.frame, this.grain, this.wide, this.only]) c.width = c.height = 0;
   }
 }

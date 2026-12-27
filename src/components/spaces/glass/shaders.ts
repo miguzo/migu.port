@@ -1,10 +1,11 @@
-import { FACE, FACE_CENTRE, VEILED } from "./standins";
-import { CLOSE_S, DRY_S, HOLD_S, MAX_PUFFS, OLD_BREATH, RUN_S } from "./surface";
+import { FACE, FACE_CENTRE, SEAM, VEILED } from "./standins";
+import { MAX_PUFFS, RUN_S } from "./surface";
 
 /*
  * Two textures hold the state of the glass.
- * fog:   r how much fog, g how long it still holds before it dries
- * marks: r what a finger wiped, g how open that still is
+ * fog:   r how much fog. It stays until somebody wipes it
+ *        g how much of it a hand has left where it went, 1 where none went
+ * marks: r what a finger wiped, g how open that is, until a new breath
  *        b where water ran, a how fresh that is
  * A wiped mark is stored as a soft cone (1 on the line, 0.41 at the edge of the
  * finger), so its edge stays sharp at any screen size.
@@ -27,56 +28,30 @@ const WATER_EDGE = 0.3;
 /** The largest drop the water texture can hold, in pixels. */
 const WATER_SIZE = 24;
 
-/** Breath, drying, closing. */
+/** Breath, and the runs closing. */
 export const STEP = `#version 300 es
 precision highp float;
 uniform sampler2D uFog,uMarks,uNoise;
 uniform vec2 uPane; uniform float uDry,uDt,uFirst;
-uniform vec4 uBlow,uKeep; uniform float uRate,uGentle;
+uniform vec4 uBlow; uniform float uRate,uGentle;
 in vec2 v; layout(location=0) out vec4 oFog; layout(location=1) out vec4 oMarks;
-${WIPED}
-// Distance to the mouth, made uneven. 1 is the rim of the breath.
-float reach(vec2 p,vec4 b,vec4 n){ return length((p-b.xy)/max(b.zw,vec2(1.)))+(n.r-.5)*.20+(n.g-.5)*.12+(n.b-.5)*.07; }
 void main(){
+  if(uFirst>.5){ oFog=vec4(0.,1.,0.,0.); oMarks=vec4(0.); return; }
   vec2 p=v*uPane; vec4 f=texture(uFog,v),m=texture(uMarks,v);
-  vec4 n=texture(uNoise,p/310.),n2=texture(uNoise,p.yx/470.+.37);
-  n=mix(n,n2,vec4(.35,.35,0.,0.));
-  if(uFirst>.5){
-    // Somebody was here before: what is left of a breath.
-    vec2 e=min(p,uPane-p); float d=min(e.x,e.y)-22.*exp(-abs(e.x-e.y)/60.);
-    float a=(1.-smoothstep(-40.,90.,d+(n.r-.5)*70.))*(.10+.42*smoothstep(.40,1.,v.y));
-    float k=min(uPane.x,uPane.y); vec2 c=uPane*(uPane.x>uPane.y?vec2(${OLD_BREATH.wide.x},${OLD_BREATH.wide.y}):vec2(${OLD_BREATH.tall.x},${OLD_BREATH.tall.y}));
-    vec2 s=p-c; s.y+=s.x*.28; float far=reach(s,vec4(0.,0.,k*.46,k*.27),n)+(n.g-.5)*.16;
-    float old=(1.-smoothstep(-.1,1.2,far))*.44;
-    oFog=vec4(max(a,old),2.*(1.-smoothstep(1.3,1.8,far)),0.,0.); oMarks=vec4(0.); return;
-  }
   if(uRate>0.){
-    float e=reach(p,uBlow,n),in1=1.-smoothstep(.30,1.10,e);
-    float cap=in1*(.90+.16*n.b);
-    float dep=max(0.,min(f.r+uRate*uDt,cap)-f.r);
-    f.r+=dep*(1.-uGentle*wiped(m.r));
-    f.g=min(f.g,mix(2.4,1.,smoothstep(0.,.4,in1)));
-    // It holds a little further than it can be seen, so it thins out in place.
-    f.g=max(f.g,(1.-smoothstep(1.,1.6,e))*(.9+.2*n.g));
-    // A new breath covers what was there, letters first.
-    float over=uRate*uDt*in1*(1.-uGentle);
-    m.g=max(0.,m.g-over*.8); m.a=max(0.,m.a-over*.6);
+    vec4 n=texture(uNoise,p/310.),n2=texture(uNoise,p.yx/470.+.37);
+    n=mix(n,n2,vec4(.35,.35,0.,0.));
+    // Distance to the mouth, made uneven. 1 is the rim of the breath.
+    float e=length((p-uBlow.xy)/max(uBlow.zw,vec2(1.)))+(n.r-.5)*.20+(n.g-.5)*.12+(n.b-.5)*.07;
+    float in1=1.-smoothstep(.30,1.10,e);
+    float cap=in1*(.70+.30*n.r+.08*n.b);
+    f.r+=max(0.,min(f.r+uRate*uDt,cap)-f.r);
+    // A new breath covers what was there.
+    float over=uRate*uDt*smoothstep(0.,.4,in1)*(1.-uGentle);
+    m.g=max(0.,m.g-over*.8); m.a=max(0.,m.a-over*.6); f.g=min(1.,f.g+over*.5);
   }
-  if(uKeep.w>0.) f.g=max(f.g,(1.-smoothstep(.45,1.,length(p-uKeep.xy)/uKeep.z))*step(.12,f.r));
-  if(uDry>0.){
-    vec2 near=vec2(0.);
-    for(int i=0;i<8;i++){ float t=float(i)*.7854; near+=texture(uFog,v+vec2(cos(t),sin(t))*17./uPane).rg; }
-    near/=8.; float around=near.r;
-    // Damp air has no corners.
-    f.rg=mix(f.rg,near,min(1.,uDry*10.)*vec2(.009,.05));
-    f.g=max(0.,f.g-uDry*(.70+.40*n.r+.25*n.g)/${HOLD_S.toFixed(1)});
-    // Not from the edge inwards: in patches, the way a window dries.
-    f.r=max(0.,f.r-uDry*(1.-smoothstep(0.,.8,f.g))*(.55+.55*texture(uNoise,p/420.+.13).g+.35*texture(uNoise,p/97.).b)*(.85+.3*(1.-clamp(around*1.15,0.,1.)))/${DRY_S.toFixed(1)});
-    float bare=1.-smoothstep(.04,.20,around);
-    m.g=max(0.,m.g-uDry*(1./${CLOSE_S.toFixed(1)}+bare*.10*step(m.g,.8)));
-    m.a=max(0.,m.a-uDry*(1./${RUN_S.toFixed(1)}+bare*.10*step(m.a,.8)));
-    m.r*=step(.0005,m.g); m.b*=step(.0005,m.a);
-  }
+  if(uDry>0.) m.a=max(0.,m.a-uDry/${RUN_S.toFixed(1)});
+  m.r*=step(.0005,m.g); m.b*=step(.0005,m.a);
   oFog=f; oMarks=m;
 }`;
 
@@ -98,6 +73,28 @@ void main(){
   float r=mix(vKind.x,vKind.y,t),s=length(vP-vLine.xy-d*t);
   float m=max(0.,1.-s/(1.7*r)),on=step(.12,m);
   o=vKind.z<.5?vec4(m,on,0.,0.):vec4(0.,0.,m,on*vKind.w);
+}`;
+
+/** What a hand leaves of the fog: fine streaks along its way. A second pass leaves less. */
+export const FILM_FRAG = `#version 300 es
+precision highp float;
+in vec2 vP; flat in vec4 vLine; flat in vec4 vKind; out vec4 o;
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float soft(vec2 p){ vec2 i=floor(p),f=p-i; f*=f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y); }
+void main(){
+  vec2 d=vLine.zw-vLine.xy,q=vP-vLine.xy; float l=length(d); vec2 u=l>1e-4?d/l:vec2(1.,0.);
+  float a=dot(q,u),t=clamp(a/max(l,1e-4),0.,1.),r=mix(vKind.x,vKind.y,t),s=length(q-d*t)/r;
+  if(s>1.3) discard;
+  float side=dot(q,vec2(-u.y,u.x)),way=vKind.w+a,seed=vKind.z*61.;
+  float fine=soft(vec2(side/1.7+seed,way/52.)),broad=soft(vec2(side/6.+seed*2.,way/130.+seed));
+  float film=(.050+.15*exp(-max(way,0.)/38.))*(.25+1.75*smoothstep(.42,.80,fine*.58+broad*.42));
+  // Ahead of the finger the fog is only pressed. If it goes on, this is wiped too.
+  if(l>1e-4) film=mix(film,1.,smoothstep(.45*fine,1.,max(0.,(a-l)/r+.25)/1.2));
+  // A fingertip that did not move has no way to leave streaks along.
+  else film=.03+.10*soft(vP/7.)*soft(vP/2.3+9.);
+  film=mix(film,1.,smoothstep(.93+.10*broad,1.2,s));
+  o=vec4(4.,min(film,1.),4.,4.);
 }`;
 
 /** Drops. No two have the same outline, and one that moves is drawn out upwards. */
@@ -122,13 +119,13 @@ void main(){
 
 /**
  * The old glass onto the new one. uMove takes a new place to an old one, 0 to 1.
- * uSoft: the mist of the old edge would lie across the new glass, so it goes.
+ * uFresh: what is on the part that was not there before.
  */
 export const COPY = `#version 300 es
-precision highp float; uniform sampler2D uFrom; uniform vec4 uMove; uniform float uSoft; in vec2 v; out vec4 o;
+precision highp float; uniform sampler2D uFrom; uniform vec4 uMove; uniform float uFresh; in vec2 v; out vec4 o;
 void main(){
   vec2 q=v*uMove.xy+uMove.zw; float d=min(min(q.x,q.y),min(1.-q.x,1.-q.y));
-  o=texture(uFrom,q)*step(0.,d)*mix(1.,smoothstep(.02,.2,d),uSoft);
+  o=mix(vec4(uFresh,1.,0.,0.),texture(uFrom,q),step(0.,d));
 }`;
 
 /** What the visitor sees. */
@@ -137,8 +134,8 @@ precision highp float;
 uniform sampler2D uFog,uMarks,uWater,uNoise,uDroplets,uHub,uFacePicture,uMask,uVeiled,uLeather;
 uniform vec2 uRes,uWaterTexel; uniform float uDpr;
 uniform vec4 uPane; uniform float uRadius,uSeam;
-uniform vec3 uHubAt,uAt,uFace; uniform vec2 uHubSize; uniform float uFar,uWarm;
-uniform vec3 uMine; uniform vec4 uPuffs[${MAX_PUFFS}];
+uniform mat3 uUnit,uOpening; uniform vec3 uFace; uniform vec2 uHubSize; uniform float uFar,uWarm;
+uniform vec3 uMine; uniform vec4 uSettled; uniform float uOn; uniform vec4 uPuffs[${MAX_PUFFS}];
 out vec4 o;
 const vec3 PAGE=vec3(.00972,.00972,.01096);
 const vec2 CENTRE=vec2(${FACE_CENTRE.x}.,${FACE_CENTRE.y}.),CROP=vec2(${FACE.x}.,${FACE.y}.),CROP_SIZE=vec2(${FACE.w}.,${FACE.h}.);
@@ -192,7 +189,14 @@ vec3 her(vec2 q,float veil){
   vec3 mask=textureLod(uMask,uv,lod).rgb;
   // The room around her goes into the dark first. Then only she is left.
   float seen=mix(mask.g,mask.b,smoothstep(.02,.45,uFar))*on;
-  vec3 c=textureLod(uFacePicture,uv,lod).rgb*seen,soft=textureLod(uVeiled,uv,0.).rgb*on/${VEILED}.;
+  vec3 face=textureLod(uFacePicture,uv,lod).rgb;
+  // The desk is reflected in the glass, as a line across her. Close to it, it is not.
+  float off=h.y-${SEAM.y}-(h.x-${SEAM.x}.)*${SEAM.slope},line=smoothstep(6.5,4.5,abs(off-.5))*smoothstep(.1,.6,uFar);
+  if(line>0.){
+    vec2 up=vec2(0.,(off+5.5)/CROP_SIZE.y),down=vec2(0.,(6.5-off)/CROP_SIZE.y);
+    face=mix(face,mix(textureLod(uFacePicture,uv-up,lod).rgb,textureLod(uFacePicture,uv+down,lod).rgb,clamp((off+5.5)/12.,0.,1.)),line);
+  }
+  vec3 c=face*seen,soft=textureLod(uVeiled,uv,0.).rgb*on/${VEILED}.;
   c=mix(c,soft,veil)*mix(1.,${HER_LIGHT.toFixed(2)},smoothstep(.1,.9,uFar));
   c+=street(h)*smoothstep(.2,.9,uFar);
   float s=smoke(h)*smoothstep(.0,.3,uFar);
@@ -213,6 +217,17 @@ float film(vec4 m,float uneven){
 
 // The small tiles repeat. Two of them, turned, do not.
 float wide(vec2 p){ return texture(uNoise,p/811.).r*.6+texture(uNoise,vec2(p.x*.8+p.y*.6,p.y*.8-p.x*.6)/523.+.21).g*.4; }
+
+// Her breath, on her side: finer than the visitor's, and no finger reaches it.
+float settled(vec2 p){
+  if(uOn<=0.||uSettled.w<=0.) return 0.;
+  vec4 n=texture(uNoise,p/290.+.17),n2=texture(uNoise,p/120.+.52);
+  vec2 d=(p-uSettled.xy)/uSettled.z; d.y*=d.y>0.?.86:1.12;
+  float e=length(d)/(.35+.65*uSettled.w)+(n.r-.5)*.34+(n.g-.5)*.16;
+  float a=(1.-smoothstep(.28,1.,e))*smoothstep(0.,.5,uSettled.w);
+  // It dries from its rim, and in patches.
+  return clamp(a*(1.+.25*n2.r)-(1.-uOn)*(1.15+.35*n2.g),0.,1.);
+}
 
 // p in the window, q on the glass once it is close, sd to its edge.
 vec3 pane(vec2 win,vec2 q,float sd){
@@ -239,8 +254,11 @@ vec3 pane(vec2 win,vec2 q,float sd){
   vec2 lip=vec2(0.);
   if(m.r>.08){
     vec2 k=vec2(1.1)/uPane.zw;
-    lip=vec2(film(texture(uMarks,uv+vec2(k.x,0.)),uneven)-film(texture(uMarks,uv-vec2(k.x,0.)),uneven),
-             film(texture(uMarks,uv+vec2(0.,k.y)),uneven)-film(texture(uMarks,uv-vec2(0.,k.y)),uneven))/2.2*(1.-drop)*(1.-ran);
+    // The water that was pushed aside hangs on the lower edge only.
+    vec2 in2=vec2(texture(uMarks,uv+vec2(k.x*2.,0.)).r-texture(uMarks,uv-vec2(k.x*2.,0.)).r,texture(uMarks,uv+vec2(0.,k.y*2.)).r-texture(uMarks,uv-vec2(0.,k.y*2.)).r);
+    float foot=smoothstep(.25,.85,-in2.y/max(length(in2),1e-4));
+    lip=foot*(1.-smoothstep(.3,.7,f.g))*vec2(film(texture(uMarks,uv+vec2(k.x,0.)),uneven)-film(texture(uMarks,uv-vec2(k.x,0.)),uneven),
+             film(texture(uMarks,uv+vec2(0.,k.y)),uneven)-film(texture(uMarks,uv-vec2(0.,k.y)),uneven))/2.2*(1.-drop)*(1.-ran)*smoothstep(.10,.45,f.r);
   }
   grad+=lip;
   vec2 slope=-grad/sqrt(1.+dot(grad,grad));
@@ -262,7 +280,7 @@ vec3 pane(vec2 win,vec2 q,float sd){
   // ---- fog
   // The mist along the leather never leaves, and the rest is never quite dry.
   float haze=.035+.05*smoothstep(.25,.8,wide(p))+.17*(1.-smoothstep(-30.,60.,-sd+(wide(p*1.7)-.5)*90.))*(.25+.75*smoothstep(.35,1.,uv.y));
-  float cl=max(max(finger*.97,ran*(.955+.045*n.b)),drop);
+  float cl=max(max(finger*(1.-f.g),ran*(.955+.045*n.b)),drop);
   float fog=max(f.r,haze)*(1.-cl);
   vec4 dt=texture(uDroplets,p*uDpr/512.);
   // It comes and goes grain by grain: every droplet has its own moment.
@@ -273,12 +291,17 @@ vec3 pane(vec2 win,vec2 q,float sd){
   // A drop turns what is behind it over. A run only draws it together, so a
   // whole eye can be in one that is narrower than an eye.
   vec2 bend=-slope*mix(mix(7.,-uFace.z*15.,run),uFace.z*64.,drop);
-  vec3 c=her(win+bend,clamp(milk*1.4+haze*(1.-cl)*2.2*(1.-drop),0.,1.));
+  float hers=settled(p);
+  vec3 c=her(win+bend,clamp(milk*1.4+haze*(1.-cl)*2.2*(1.-drop)+hers*1.5,0.,1.));
+  c=mix(c,vec3(.150,.166,.172)*room*(1.+.10*(n.g-.5)+.10*(n2.a-.5))+c*.6,hers*.86);
 
   vec2 ds=dt.rg*2.-1.;
   float lit=dot(ds,vec2(.35,.93))*dt.b;
-  vec3 white=vec3(.232,.248,.250)*room;
-  white*=1.+.10*(n.g-.5)+.14*(n2.a-.5)+.26*lit+.12*(there-.42)+.12*(n3.a-.5);
+  // No lamp shines on it: it takes what light the room has, less near the frame.
+  vec3 white=vec3(.186,.203,.208)*room*(.66+.62*wide(p*.6+50.))*(.62+.38*smoothstep(0.,130.,-sd));
+  white*=1.+.10*(n.g-.5)+.07*(n2.a-.5)+.22*lit+.10*(there-.42)+.06*(n3.a-.5);
+  // The film that a hand leaves is too thin for that curve. She stays sharp behind it.
+  milk=max(milk,finger*f.g*f.r*(1.-ran)*(1.-drop));
   c=mix(c,white+c*.55,milk*.93);
   // Where it is thin one sees that it is made of drops.
   float thin=there*(1.-milk)*smoothstep(.0,.12,fog);
@@ -305,7 +328,7 @@ vec3 pane(vec2 win,vec2 q,float sd){
     // A run is clear. It gathers a little light in its middle, has one dark bank
     // where the room is, and on the other one a thin bright line that breaks off.
     float side=dot(dir,vec2(.93,.37)),along=texture(uNoise,p/vec2(190.,330.)+.7).g;
-    c*=1.+run*1.05*(1.-across*across);
+    c*=1.+run*1.05*(1.-hers)*(1.-across*across);
     c*=1.-run*.72*smoothstep(.35,.95,across)*smoothstep(.0,.8,-side);
     c+=vec3(.0085,.0100,.0106)*room*run*(1.-.75*across)*(.35+1.1*along);
     c+=vec3(.030,.034,.036)*room*run*smoothstep(.15,.75,across)*smoothstep(.0,.9,side);
@@ -319,7 +342,7 @@ vec3 pane(vec2 win,vec2 q,float sd){
 
   // ---- the glass itself: a little dust, its thickness
   c+=vec3(.0030,.0034,.0037)*room*(.4+.9*wide(p+900.))*(1.-milk);
-  if(uMine.z>0.){ vec2 t=p-uMine.xy; float d=length(t*vec2(1.14,1.)); c+=vec3(.040,.038,.036)*uMine.z*smoothstep(12.,4.5,d)+vec3(.018)*uMine.z*exp(-d*d/600.); }
+  if(uMine.z>0.){ vec2 t=p-uMine.xy; float d=length(t*vec2(1.14,1.)); c*=1.-.30*uMine.z*milk*exp(-d*d/210.); c+=(1.-milk)*(vec3(.040,.038,.036)*uMine.z*smoothstep(12.,4.5,d)+vec3(.018)*uMine.z*exp(-d*d/600.)); }
   float dep=-sd;
   c*=mix(.18,1.,smoothstep(0.,15.,dep));
   c+=vec3(.040,.046,.050)*room*exp(-pow((dep-2.6)/1.1,2.));
@@ -376,13 +399,15 @@ vec3 leather(vec2 q,float sd){
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr;
   vec3 c=vec3(0.);
-  vec2 q=uPane.xy+uPane.zw*.5+(p-uAt.xy)/uAt.z;
+  // One frame: the opening in the desk is the glass, on its way.
+  vec3 u=uUnit*vec3(p,1.); u/=u.z;
+  vec2 q=uPane.xy+u.xy*uPane.zw;
   float sd=box(q-uPane.xy-uPane.zw*.5,uPane.zw*.5,uRadius);
-  // The frame up close arrives on top of the one in the picture, late.
-  float close=smoothstep(.60,.95,uFar);
+  float close=sd<0.?smoothstep(.30,.75,uFar):smoothstep(.50,.96,uFar);
   if(close>0.) c=sd<0.?pane(p,q,sd):leather(q,sd);
   if(uFar<1.){
-    vec2 h=(p-uHubAt.xy)/uHubAt.z,k=h/uHubSize,e=min(k,1.-k);
+    vec3 g=uOpening*vec3(u.xy,1.);
+    vec2 h=g.xy/g.z,k=h/uHubSize,e=min(k,1.-k);
     vec2 gx=dFdx(k),gy=dFdy(k);
     vec3 hub=mix(PAGE,textureGrad(uHub,clamp(k,0.,1.),gx,gy).rgb,step(0.,min(e.x,e.y)));
     // The picture is a sheet with a hole in it, and she is further away.
