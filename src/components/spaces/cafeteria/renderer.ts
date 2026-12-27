@@ -1,48 +1,42 @@
 /**
  * Everything the visitor sees, in one pass: the wall of the hub, the hole in
- * it, and behind the hole the room, added up light by light in linear light.
+ * it, and behind the hole the room, in linear light.
  */
 import { frameField, noise, tearField, type Approach, type Point } from "./hole";
 import type { Frame } from "./plan";
+import { sheet } from "./pictures";
 import { FRAG, VERT } from "./shaders";
-import type { Images } from "./standins";
 
 export type Look = {
   way: Approach;
   frame: Frame;
   /** CSS pixels for a tangent of 1. */
   focal: number;
-  /** 1, up to 1.3 towards the window. */
-  lean: number;
-  /** Where the eye has turned, in tangents, and the paper with it, in pixels. */
-  look: { x: number; y: number };
-  shift: { x: number; y: number };
-  /** The four rows, 0 to 1. */
-  rows: number[];
-  exposure: number;
+  /** Where the flat pictures are looked at, in tangents from their middle. */
+  up: { x: number; y: number };
+  yaw: number;
+  pitch: number;
+  /** From the hole, on the way, from the table. They add up to 1. */
+  blend: readonly [number, number, number];
+  /** 0: only the slice of ceiling that the hub shows. */
+  seen: number;
+  /** 1: eyes that come out of the dark. */
+  glare: number;
   /** 0: eyes shut. Only for somebody who starts here. */
   lids: number;
+  /** 1: the frame stands around the window. More: it has gone past. */
+  away: number;
+  /** 0: the frame has dissolved. */
+  paper: number;
+  /** The paper is on the sides. */
+  sides: boolean;
   press: { x: number; y: number; amount: number };
-  /** Which drawing of the person, 0 to 15, with fractions. */
-  pose: readonly [number, number, number];
-  /** Seconds. Negative: nothing moves by itself. */
-  time: number;
 };
 
-/** How much of each row reaches the paper of the hole. */
-const REACH = [0.52, 0.26, 0.14, 0.08];
-
 /** The light of the room on the back of the paper. */
-export function behind({ rows, exposure, lids }: Look) {
-  const tubes = rows.reduce((sum, v, i) => sum + v * REACH[i], 0);
-  const c = [0.95 * tubes + 0.0026, tubes + 0.005, 0.97 * tubes + 0.0102];
-  return c.map((v) => v * exposure * lids);
-}
+export const behind = ({ glare, lids }: Look) => [0.952, 1.005, 0.98].map((v) => v * (1 + 0.4 * glare) * lids);
 
-const UNITS = [
-  "uRow0", "uRow1", "uRow2", "uRow3", "uMachine", "uSnow", "uGlass", "uOutside", "uPerson",
-  "uHub", "uStrip", "uNoise", "uTear", "uFrame",
-] as const;
+const UNITS = ["uView", "uFilm", "uRound", "uSlit", "uHub", "uStrip", "uNoise", "uTear", "uFrame"] as const;
 type Unit = (typeof UNITS)[number];
 
 export class CafeteriaRenderer {
@@ -130,20 +124,22 @@ export class CafeteriaRenderer {
     this.clamp(gl.LINEAR_MIPMAP_LINEAR);
   }
 
-  put(images: Images) {
+  picture(unit: "uView" | "uRound" | "uSlit", image: HTMLImageElement) {
+    const limit = this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number;
+    if (image.naturalWidth <= limit) {
+      this.colour(unit, image);
+      return;
+    }
+    const small = sheet(limit, (image.naturalHeight * limit) / image.naturalWidth);
+    small.getContext("2d")?.drawImage(image, 0, 0, small.width, small.height);
+    this.colour(unit, small);
+  }
+
+  /** The frame it is at. Decoded in the shader: this has to be quick. */
+  film(video: HTMLVideoElement) {
     const { gl } = this;
-    images.rows.forEach((image, i) => this.colour(UNITS[i], image));
-    this.colour("uMachine", images.machine);
-    this.colour("uSnow", images.snow);
-    this.colour("uOutside", images.outside);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this.colour("uPerson", images.person);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    // A mask, not a colour.
-    this.bind("uGlass");
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, images.glass);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    this.clamp(gl.LINEAR_MIPMAP_LINEAR);
+    this.bind("uFilm");
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, video);
   }
 
   /** The hub picture, and the rolled strip as it was painted over it. */
@@ -183,23 +179,22 @@ export class CafeteriaRenderer {
     one("uNear", way.near);
     one("uOpen", way.open);
     one("uClose", way.close);
-    one("uDazzle", way.dazzle);
     one("uShut", way.shut);
+    one("uAway", look.away);
+    one("uPaper", look.paper);
+    one("uSides", look.sides ? 1 : 0);
+    gl.uniform3f(this.u("uBlend"), look.blend[0], look.blend[1], look.blend[2]);
+    one("uSeen", look.seen);
     two("uCover", look.frame.hx, look.frame.hy);
     one("uFocal", look.focal);
-    one("uLean", look.lean);
-    two("uLook", look.look.x, look.look.y);
-    two("uShift", look.shift.x, look.shift.y);
-    gl.uniform4f(this.u("uRows"), look.rows[0], look.rows[1], look.rows[2], look.rows[3]);
-    one("uExposure", look.exposure);
+    two("uUp", look.up.x, look.up.y);
+    two("uTurn", look.yaw, look.pitch);
+    one("uGlare", look.glare);
     one("uLids", look.lids);
     const [r, g, b] = behind(look);
     gl.uniform3f(this.u("uBehind"), r, g, b);
     gl.uniform3f(this.u("uPress"), look.press.x, look.press.y, look.press.amount);
-    one("uTime", look.time);
     one("uHubLod", Math.max(0, Math.log2(this.hubWidth / (2127 * way.k * dpr)) - 0.25));
-    two("uPose", look.pose[0], look.pose[1]);
-    one("uPoseMix", look.pose[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

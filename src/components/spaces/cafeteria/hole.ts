@@ -65,10 +65,6 @@ export function frameOutline(vw: number, vh: number): Point[] {
   });
 }
 
-/** For clip-path: everything around the hole. The browser does the rest. */
-export const paperPath = (outline: Point[], vw: number, vh: number) =>
-  `path(evenodd, "M0 0H${vw}V${vh}H0Z M${outline.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z")`;
-
 export type Field = { data: Float32Array; w: number; h: number };
 
 /** Distance to an outline over a box, negative inside it. */
@@ -137,8 +133,8 @@ export function approach(
     open: step(0.4, 1),
     /** The picture of the wall becomes paper one can touch. */
     close: step(0.12, 0.46),
-    /** Coming from a dark room, the light behind is only light at first. */
-    dazzle: 1 - step(0.26, 0.86),
+    /** From looking up through a slit to standing in front of the room. */
+    come: step(0.04, 0.9),
   };
 }
 

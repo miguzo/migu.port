@@ -1,16 +1,15 @@
 /**
- * The same visit without WebGL: the light passes are laid over each other on a
- * plain canvas. Sums are wrong in this colour space, so they are bent back to
- * roughly what the eye would get. Fewer flakes, simpler paper, same gesture.
+ * The same visit without WebGL, on a plain canvas. The round picture is laid
+ * on a cylinder once, then drawn in upright strips. Simpler paper, and glare
+ * that is only a pale layer.
  */
 import { FLAP, PICTURE_H, PICTURE_W } from "@/components/hub/geometry";
 import { TEAR, type Point } from "./hole";
-import { EYE, OUTSIDE, PERSON } from "./plan";
+import { sheet } from "./pictures";
+import { EDGE, ROUND, SLIT } from "./plan";
 import { behind, type Look } from "./renderer";
-import { canvas as sheet, type Images } from "./standins";
-import { CELL, POSES } from "./standins-outside";
 
-const LEAN_Y = -0.035;
+const STRIP = 6;
 const bend = (v: number) => Math.max(0, v) ** (1 / 2.2);
 
 /** The tear, cut in as many steps as the frame, starting from its top. */
@@ -31,21 +30,30 @@ function tearOutline(n: number): Point[] {
   });
 }
 
-const FLAKES = Array.from({ length: 150 }, (_, i) => {
-  const r = (n: number) => {
-    const s = Math.sin(i * 78.2 + n * 37.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  return { x: r(1), y: r(2), z: i < 26 ? 14.5 : 15.6 + 14 * r(3), r: 0.008 + 0.007 * r(4), s: r(5) * 7 };
-});
+/** Lines of equal height become straight: rows are moved, columns stay. */
+function unroll(image: HTMLImageElement) {
+  const w = Math.min(4096, image.naturalWidth);
+  const h = Math.round((w * Math.tan(ROUND.pitch)) / ROUND.yaw);
+  const c = sheet(w, h);
+  const ctx = c.getContext("2d", { alpha: false });
+  if (!ctx) return c;
+  for (let y = 0; y < h; y++) {
+    const e = Math.atan((1 - (2 * (y + 0.5)) / h) * Math.tan(ROUND.pitch));
+    const from = (0.5 - (0.5 * e) / ROUND.pitch) * image.naturalHeight;
+    ctx.drawImage(image, 0, Math.max(0, from - 0.5), image.naturalWidth, 1, 0, y, w, 1);
+  }
+  return c;
+}
 
 export class FlatRenderer {
   private ctx: CanvasRenderingContext2D;
-  private images: Images | null = null;
+  private view: CanvasImageSource | null = null;
+  private moving: HTMLVideoElement | null = null;
+  private round: HTMLCanvasElement | null = null;
+  private slit: HTMLImageElement | null = null;
   private wall: HTMLImageElement | null = null;
   private frame: Point[] = [];
   private tear: Point[] = [];
-  private window = sheet(1, 1);
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -53,7 +61,12 @@ export class FlatRenderer {
     this.ctx = ctx;
   }
 
-  put(images: Images) { this.images = images; }
+  picture(unit: "uView" | "uRound" | "uSlit", image: HTMLImageElement) {
+    if (unit === "uView") this.view = image;
+    else if (unit === "uSlit") this.slit = image;
+    else this.round = unroll(image);
+  }
+  film(video: HTMLVideoElement) { this.moving = video; }
   hub(image: HTMLImageElement) { this.wall = image; }
 
   outline(points: Point[]) {
@@ -83,14 +96,17 @@ export class FlatRenderer {
     }
 
     const hole = new Path2D();
-    this.frame.forEach(([fx, fy], i) => {
+    if (look.sides) this.between(hole, look, width, height);
+    else this.frame.forEach(([ax, ay], i) => {
+      const fx = width / 2 + (ax - width / 2) * look.away;
+      const fy = height / 2 + (ay - height / 2) * look.away;
       const [tx, ty] = this.tear[i];
       // Shut, it is a line along the middle of the strip.
       const middle = TEAR.x + (ty - TEAR.y) * 0.17;
       let x = way.x + (middle + (tx - middle) * Math.max(0, 1 - way.shut / 27) - TEAR.x) * way.k;
       let y = way.y + (ty - TEAR.y) * way.k;
-      x += (fx - look.shift.x - x) * way.open;
-      y += (fy - look.shift.y - y) * way.open;
+      x += (fx - x) * way.open;
+      y += (fy - y) * way.open;
       const g = 20 * look.press.amount * Math.exp(-((x - look.press.x) ** 2 + (y - look.press.y) ** 2) / 14400);
       const l = Math.hypot(x - way.x, y - way.y) || 1;
       hole.lineTo(x + ((x - way.x) / l) * g, y + ((y - way.y) / l) * g);
@@ -101,81 +117,79 @@ export class FlatRenderer {
     ctx.clip(hole);
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, width, height);
-    if (this.images && way.dazzle < 1) this.room(this.images, look, width, height);
-    ctx.globalAlpha = Math.max(way.dazzle, 1 - look.lids);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = way.dazzle > 0 ? "rgb(199 214 222)" : "#000";
+    this.room(look, width);
+    // One layer for the eyes that adapt, one for the lids.
+    ctx.globalAlpha = 0.82 * look.glare * look.seen;
+    ctx.fillStyle = "rgb(232 234 234)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1 - look.lids;
+    ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
 
-    if (way.close > 0) this.paper(hole, look, width, height);
+    if (way.close > 0 && look.paper > 0) this.paper(hole, look, width, height);
   }
 
-  private room(images: Images, look: Look, width: number, height: number) {
+  private room(look: Look, width: number) {
     const { ctx } = this;
-    const { frame: f, way, exposure: e } = look;
-    const k = look.focal * look.lean;
-    const cx = way.x - look.look.x * k;
-    const cy = way.y + LEAN_Y * (look.lean - 1) * look.focal + look.look.y * k;
-    const place = (c: CanvasRenderingContext2D, image: CanvasImageSource) =>
-      c.drawImage(image, cx - f.hx * k, cy - f.hy * k, 2 * f.hx * k, 2 * f.hy * k);
-    const sum = look.rows.reduce((a, b) => a + b, 0);
-    const over = 1 / (1 + 2.2 * sum);
-    const add = (image: CanvasImageSource, alpha: number) => {
-      if (alpha < 0.004) return;
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = Math.min(1, alpha);
-      place(ctx, image);
-    };
-    if (sum > 0) images.rows.forEach((image, i) => add(image, (look.rows[i] * bend(e * sum)) / sum));
-    add(images.machine, bend(0.115 * e) * over);
-    add(images.snow, bend(0.078 * e) * over);
-
-    // What is behind the glass, cut out by everything in front of it.
-    const win = this.window;
-    if (win.width !== Math.ceil(width) || win.height !== Math.ceil(height)) {
-      win.width = Math.ceil(width);
-      win.height = Math.ceil(height);
+    const { frame: f, way, focal: k, blend } = look;
+    ctx.globalAlpha = 1;
+    if (this.slit && look.seen < 1) {
+      const w = SLIT.w * way.k;
+      const h = SLIT.h * way.k;
+      ctx.drawImage(this.slit, way.x - w / 2, way.y - h / 2, w, h);
     }
-    const c = win.getContext("2d")!;
-    c.globalCompositeOperation = "source-over";
-    const X = (x: number) => cx + x * k;
-    const Y = (y: number) => cy - y * k;
-    c.drawImage(images.outside, X(OUTSIDE.x0), Y(OUTSIDE.y1), (OUTSIDE.x1 - OUTSIDE.x0) * k, (OUTSIDE.y1 - OUTSIDE.y0) * k);
-    const time = Math.max(0, look.time);
-    const snow = (front: boolean) => {
-      c.fillStyle = front ? "rgb(206 220 243)" : "rgb(176 196 228)";
-      for (const { x, y, z, r, s } of FLAKES) {
-        if (z < 15 !== front) continue;
-        const u = (x + time * 0.004 + 0.006 * Math.sin(time * 0.5 + s)) % 1;
-        const v = (y + (time * 0.6) / z / (OUTSIDE.y1 - OUTSIDE.y0)) % 1;
-        const size = Math.max(0.8, (r / z) * k);
-        c.beginPath();
-        c.arc(X(OUTSIDE.x0 + u * (OUTSIDE.x1 - OUTSIDE.x0)), Y(OUTSIDE.y1 - v * (OUTSIDE.y1 - OUTSIDE.y0)), size, 0, 7);
-        c.fill();
+    // Each lies over the one before, so that together they stay opaque.
+    let under = 1 - look.seen;
+    const over = (weight: number) => {
+      const a = weight * look.seen;
+      under += a;
+      ctx.globalAlpha = a > 0 ? a / under : 0;
+      return a > 0;
+    };
+    const flat = (image: CanvasImageSource) =>
+      ctx.drawImage(
+        image, way.x - (f.hx + look.up.x) * k, way.y - (f.hy - look.up.y) * k, 2 * f.hx * k, 2 * f.hy * k
+      );
+    if (over(blend[0]) && this.view) flat(this.view);
+    if (over(blend[1]) && this.moving) flat(this.moving);
+    if (!over(blend[2]) || !this.round) return;
+    const { width: w, height: h } = this.round;
+    const top = way.y + Math.tan(look.pitch) * k;
+    for (let x = 0; x < width; x += STRIP) {
+      const at = (v: number) => Math.atan((v - way.x) / k);
+      const from = (0.5 + (0.5 * (at(x) + look.yaw)) / ROUND.yaw) * w;
+      const wide = (0.5 * (at(x + STRIP) - at(x)) * w) / ROUND.yaw;
+      if (from < 0 || from + wide > w) continue;
+      const tall = (k * Math.tan(ROUND.pitch)) / Math.cos(at(x + STRIP / 2));
+      ctx.drawImage(this.round, from, 0, wide, h, x, top - tall, STRIP + 0.5, 2 * tall);
+    }
+  }
+
+  /** From the table: what is left between the paper on either side. */
+  private between(hole: Path2D, look: Look, width: number, height: number) {
+    const edge = (s: number) => {
+      const a = s * EDGE - look.yaw;
+      if (Math.abs(a) > 1.45) return s * width * 2;
+      return width / 2 + Math.tan(a) * look.focal;
+    };
+    const n = 40;
+    const line = (s: number, up: boolean) => {
+      const x = edge(s);
+      for (let i = 0; i <= n; i++) {
+        const j = up ? n - i : i;
+        const rough = 13 * Math.sin(j * 2.1 + s) + 9 * Math.sin(j * 5.3) + 5 * Math.sin(j * 11.9 + s);
+        hole.lineTo(x + rough, -20 + (j / n) * (height + 40));
       }
     };
-    snow(false);
-    const pose = look.pose[2] > 0.5 ? look.pose[1] : look.pose[0];
-    const pw = (images.person as HTMLCanvasElement).width / POSES.cols;
-    const ph = (images.person as HTMLCanvasElement).height / POSES.rows;
-    c.drawImage(
-      images.person, (pose % POSES.cols) * pw, Math.floor(pose / POSES.cols) * ph, pw, ph,
-      X((PERSON.x - CELL.w / 2) / PERSON.z), Y((CELL.h - CELL.foot - EYE[1]) / PERSON.z),
-      (CELL.w / PERSON.z) * k, (CELL.h / PERSON.z) * k
-    );
-    snow(true);
-    c.globalCompositeOperation = "multiply";
-    place(c, images.glass);
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = Math.min(1, bend(0.1 * e) * over);
-    ctx.drawImage(win, 0, 0, width, height);
+    line(1, false);
+    line(-1, true);
   }
 
   private paper(hole: Path2D, look: Look, width: number, height: number) {
     const { ctx } = this;
     const { way } = look;
-    const near = way.k / way.near;
+    const near = (way.k / way.near) * (look.sides ? 1 : look.away);
     const light = behind(look);
     const lit = (r: number, g: number, b: number, self: number, through: number) => {
       const v = [r, g, b].map((a, i) => Math.round(255 * Math.min(1, bend(a * (self + light[i] * through)))));
@@ -185,7 +199,7 @@ export class FlatRenderer {
     around.rect(-10, -10, width + 20, height + 20);
     ctx.save();
     ctx.clip(around, "evenodd");
-    ctx.globalAlpha = way.close;
+    ctx.globalAlpha = way.close * look.paper;
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = lit(0.42, 0.3, 0.12, 0.06, 0.004);
     ctx.fill(around, "evenodd");
@@ -203,5 +217,7 @@ export class FlatRenderer {
     ctx.restore();
   }
 
-  dispose() { this.images = null; }
+  dispose() {
+    this.view = this.moving = this.round = null;
+  }
 }
