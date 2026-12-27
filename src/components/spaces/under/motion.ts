@@ -5,14 +5,14 @@
 
 /** Down to here the visitor is going through the surface. */
 export const CROSS = 0.08;
-/** Where a single tap takes you: the first letter. */
-export const TAP_DEPTH = 0.2;
-const TAP_HANG_S = 2.6;
-/** A press shorter than this was a tap. */
-export const TAP_MS = 350;
-/** How long somebody can stay at the bottom. */
-const AIR_S = 11;
-const BREATH_S = 4.6;
+/** Where a single tap takes you: under, just long enough to want more. */
+export const DIP = 0.2;
+const DIP_HANG_S = 0.45;
+/** Opened by its address, one floats here until somebody presses. */
+export const FLOAT = 0.15;
+/** Let go below this and the water does the rest: it is black already. */
+export const DEEP = 0.945;
+const BREATH_S = 4.4;
 
 export const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 export const smooth = (a: number, b: number, v: number) => {
@@ -21,78 +21,85 @@ export const smooth = (a: number, b: number, v: number) => {
 };
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/**
+ * sink: held. dip: one tap, down a little and back. rise: on the way up.
+ * rest: at the bottom, nothing is held. float: under the surface, waiting.
+ */
+export type Mode = "sink" | "dip" | "rise" | "rest" | "float";
+
 export class Body {
   d = 0;
   v = 0;
+  mode: Mode = "dip";
   /** 0 to 1: the longer you hold, the heavier you are. */
   weight = 0;
-  /** 1 to 0, spent only at the bottom. */
-  air = 1;
-  /** -1 breathing in, 1 letting it out. */
+  /** -1 with full lungs, which pull upwards, to 1 with empty ones. */
   breath = 0;
-  /** True for one step at the start of each breath out. */
-  exhaled = false;
-  held = false;
-  private spent = false;
-  private auto = 0;
-  private lungs = 0.35;
+  private hang = 0;
+  private lungs = 0.5;
+  private time = 0;
 
   press() {
-    this.held = true;
-    this.spent = false;
-    this.auto = 0;
+    this.mode = "sink";
   }
 
   release() {
-    this.held = false;
+    if (this.mode !== "sink") return;
+    if (this.d >= DEEP) this.mode = "rest";
+    else if (this.d < DIP) this.dip();
+    else this.mode = "rise";
   }
 
-  /** A tap: down to the first letter, a moment there, and up. */
   dip() {
-    this.held = false;
-    this.auto = TAP_HANG_S;
+    this.mode = "dip";
+    this.hang = DIP_HANG_S;
   }
 
-  get sinking() {
-    return (this.held && !this.spent) || this.auto > 0;
+  up() {
+    this.mode = "rise";
   }
 
-  /** `slow` from 0 to 1: a letter is being read. */
-  step(dt: number, slow = 0) {
-    const down = this.held && !this.spent;
-    this.weight += ((down ? 1 : 0) - this.weight) * (1 - Math.exp(-dt / (down ? 5.5 : 0.8)));
+  float() {
+    this.d = FLOAT;
+    this.mode = "float";
+  }
 
-    // Breathing out sinks a body, breathing in holds it for a moment.
-    const before = this.lungs;
+  get down() {
+    return this.mode === "sink" || this.mode === "rest";
+  }
+
+  step(dt: number) {
+    const { down, d } = this;
+    this.time += dt;
+    this.weight += ((down ? 1 : 0) - this.weight) * (1 - Math.exp(-dt / (down ? 4.5 : 0.7)));
     this.lungs = (this.lungs + dt / BREATH_S) % 1;
-    this.exhaled = down && this.lungs < before;
-    this.breath = this.lungs < 0.45 ? Math.sin((this.lungs / 0.45) * Math.PI) : -0.7 * Math.sin(((this.lungs - 0.45) / 0.55) * Math.PI);
+    this.breath = Math.sin(this.lungs * 2 * Math.PI);
 
     let want: number;
     if (down) {
-      const free = (0.05 + 0.046 * this.weight) * (1 + 0.42 * this.breath * smooth(CROSS, 0.2, this.d)) * (1 - 0.4 * slow);
-      want = mix(CROSS / 1.45, free, smooth(CROSS * 0.7, CROSS * 1.5, this.d)) * smooth(1.005, 0.93, this.d);
-    } else if (this.auto > 0) {
-      const left = TAP_DEPTH - this.d;
-      want = Math.min(clamp(left * 1.7, -0.05, 0.085), CROSS / 1.2);
-      if (left < 0.012) this.auto -= dt;
+      // Full lungs nearly stop you near the top. Further down they hardly count.
+      const pull = mix(0.8, 0.22, smooth(CROSS, 0.75, d));
+      const free = (0.044 + 0.068 * this.weight) * (1 + pull * this.breath);
+      want = mix(CROSS / 1.25, free, smooth(CROSS * 0.7, CROSS * 1.6, d)) * mix(0.1, 1, smooth(1, 0.9, d));
+    } else if (this.mode === "dip") {
+      const left = DIP - d;
+      want = Math.min(clamp(left * 2, -0.05, 0.11), CROSS / 1.05);
+      if (left < 0.03) this.hang -= dt;
+      if (this.hang <= 0) this.mode = "rise";
+    } else if (this.mode === "float") {
+      want = (FLOAT + 0.012 * Math.sin(this.time * 1.1) - d) * 1.2;
     } else {
       want = -this.rise();
     }
-    // Water is heavy, and heavier further down.
-    this.v += (want - this.v) * (1 - Math.exp(-dt / (0.22 + 0.55 * this.d)));
-    if (this.v < 0) this.v = Math.max(this.v, -this.rise());
-    this.d = clamp(this.d + this.v * dt);
+    // Water is heavy, and heavier further down. Going up it lets go sooner.
+    const drag = this.mode === "rise" ? 0.2 + 0.2 * d : 0.22 + 0.5 * d;
+    this.v += (want - this.v) * (1 - Math.exp(-dt / drag));
+    this.d = clamp(d + this.v * dt);
     if (this.d === 1 || this.d === 0) this.v = 0;
-
-    if (down && this.d > 0.93) this.air = Math.max(0, this.air - dt / AIR_S);
-    else this.air = Math.min(1, this.air + dt / 2.2);
-    // Nobody can stay, not even by holding on.
-    if (this.air === 0) this.spent = true;
   }
 
-  /** Faster near the top, then time to see the surface go by. */
+  /** Slow to leave the bottom, faster near the top, then the surface goes by. */
   private rise() {
-    return mix(CROSS / 0.85, 0.1 + 0.27 * (1 - this.d) ** 1.6, smooth(CROSS, CROSS + 0.12, this.d));
+    return mix(CROSS / 0.75, 0.13 + 0.25 * (1 - this.d) ** 1.2, smooth(CROSS, CROSS + 0.12, this.d));
   }
 }

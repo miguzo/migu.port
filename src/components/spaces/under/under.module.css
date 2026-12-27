@@ -1,0 +1,75 @@
+.under {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  /* The hub's own picture shows until the canvas has the same one ready. */
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+.under[data-ready] {
+  opacity: 1;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The whole window is water. */
+.water {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: default;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+/* Without WebGL: the picture itself, then the picture through the hole. */
+.flat {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #19191b;
+}
+.flat img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+.below {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+.hole {
+  position: absolute;
+  inset: 0;
+}
+
+/* Reduced motion: three still pictures, one dissolving into the next. */
+.still {
+  transition: opacity 1.1s ease-in-out;
+}
+.black {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity 1.4s ease-in-out;
+}
+
+/* Opened by its address: from black, never a glimpse of the room. */
+.under[data-direct] {
+  opacity: 1;
+  background: #000;
+}

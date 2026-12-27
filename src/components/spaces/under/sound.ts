@@ -1,7 +1,20 @@
 import type { HubAudio } from "../types";
-import { clamp, CROSS, smooth } from "./motion";
+import { clamp, CROSS, mix, smooth, type Mode } from "./motion";
 
 const DIR = "/sounds/spaces/under/";
+/**
+ * The piece of music at the bottom. Streamed, never decoded into memory. The
+ * file is not in the repository; dropping it there is all there is to do.
+ */
+const SONG = `${DIR}song.m4a`;
+/** When it is over there is only water for a while, and then it starts again. */
+const SONG_REST_MS = 9000;
+/**
+ * STAND-IN while song.m4a is missing: the lowest of the three chords, alone.
+ * Delete this, `standIn()` and the chord files once the music is there.
+ */
+const STAND_IN = "chord-3";
+
 /** Loops are cut to be seamless between these two points. */
 const LOOP_START = 0.5;
 const WATER_PERIOD = 42;
@@ -12,56 +25,83 @@ export const SURFACE_LEAD_S = 0.62;
 const EVERY_MS = 90;
 
 export class UnderSound {
-  private loops: AudioScheduledSourceNode[] = [];
+  private playing: AudioScheduledSourceNode[] = [];
   private water: GainNode;
   private dull: BiquadFilterNode;
-  private chords: GainNode[];
+  /** The music, far away or near. */
+  private music: GainNode;
+  private wall: BiquadFilterNode;
+  private song: HTMLAudioElement | null = null;
+  private songAt: MediaElementAudioSourceNode | null = null;
+  private again: ReturnType<typeof setTimeout> | undefined;
+  private started = false;
   private over = false;
   private last = 0;
-  private turn = 0;
 
   constructor(private audio: HubAudio) {
     const { ctx, out } = audio;
-    const silent = (to: AudioNode) => {
-      const g = ctx.createGain();
-      g.gain.value = 0;
-      g.connect(to);
-      return g;
+    const chain = (lowpass: number) => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = lowpass;
+      filter.Q.value = 0.4;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      filter.connect(gain);
+      gain.connect(out);
+      return { filter, gain };
     };
-    this.dull = ctx.createBiquadFilter();
-    this.dull.type = "lowpass";
-    this.dull.frequency.value = 6000;
-    this.dull.connect(out);
-    this.water = silent(this.dull);
-    this.chords = [silent(out), silent(out), silent(out)];
-    ["plunge", "surface", "paper-1", "paper-2"].forEach((n) => this.load(n).catch(() => {}));
-    this.load("water").then((b) => this.loop([b], [this.water], WATER_PERIOD), () => {});
-    // One start for the three, or they are three chords.
-    Promise.all([1, 2, 3].map((n) => this.load(`chord-${n}`)))
-      .then((b) => this.loop(b, this.chords, CHORD_PERIOD), () => {});
+    ({ filter: this.dull, gain: this.water } = chain(6000));
+    ({ filter: this.wall, gain: this.music } = chain(160));
+    ["plunge", "surface"].forEach((n) => this.load(n).catch(() => {}));
+    this.load("water").then((b) => this.loop(b, this.dull, WATER_PERIOD), () => {});
+
+    const song = new Audio();
+    this.song = song;
+    song.preload = "auto";
+    song.onerror = () => this.standIn();
+    song.onended = () => {
+      this.again = setTimeout(() => this.play(), SONG_REST_MS);
+    };
+    song.src = SONG;
+    this.songAt = ctx.createMediaElementSource(song);
+    this.songAt.connect(this.wall);
+  }
+
+  private standIn() {
+    if (!this.song || this.over) return;
+    this.song = null;
+    this.load(STAND_IN).then((b) => this.loop(b, this.wall, CHORD_PERIOD), () => {});
+  }
+
+  private play() {
+    if (this.over || !this.song) return;
+    // Some phones refuse until a finger has lifted. nudge() asks again then.
+    this.song.play().catch(() => {});
+  }
+
+  /** From inside a gesture: whatever was refused before is allowed now. */
+  nudge() {
+    if (this.started && this.song?.paused && !this.song.ended) this.play();
   }
 
   private load(name: string) {
     return this.audio.load(`${DIR}${name}.mp3`);
   }
 
-  private loop(buffers: AudioBuffer[], to: GainNode[], period: number) {
+  private loop(buffer: AudioBuffer, to: AudioNode, period: number) {
     if (this.over) return;
-    const { ctx } = this.audio;
-    const when = ctx.currentTime + 0.06;
-    buffers.forEach((buffer, i) => {
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      source.loopStart = LOOP_START;
-      source.loopEnd = LOOP_START + period;
-      source.connect(to[i]);
-      source.start(when, LOOP_START);
-      this.loops.push(source);
-    });
+    const source = this.audio.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = LOOP_START;
+    source.loopEnd = LOOP_START + period;
+    source.connect(to);
+    source.start(0, LOOP_START);
+    this.playing.push(source);
   }
 
-  private async once(name: string, gain: number, { pan = 0, lowpass = 0 } = {}) {
+  private async once(name: string, gain: number, lowpass = 0, rate = 1) {
     const { ctx, out } = this.audio;
     // Before the first gesture they would all wait and then play at once.
     if (ctx.state !== "running") return;
@@ -71,6 +111,7 @@ export class UnderSound {
       if (this.over || ctx.currentTime - asked > 0.25) return;
       const source = ctx.createBufferSource();
       source.buffer = buffer;
+      source.playbackRate.value = rate;
       const g = ctx.createGain();
       g.gain.value = gain;
       let tail: AudioNode = source.connect(g);
@@ -80,47 +121,70 @@ export class UnderSound {
         f.frequency.value = lowpass;
         tail = tail.connect(f);
       }
-      if (pan && ctx.createStereoPanner) {
-        const p = ctx.createStereoPanner();
-        p.pan.value = clamp(pan, -1, 1);
-        tail = tail.connect(p);
-      }
       tail.connect(out);
       source.start();
-      this.loops.push(source);
+      this.playing.push(source);
     } catch { /* silence is fine */ }
   }
 
-  plunge() { void this.once("plunge", 0.9); }
-  surface() { void this.once("surface", 0.8); }
-  /** Wet paper, turning. `pan` from -1 to 1. */
-  paper(pan: number) {
-    void this.once(this.turn++ % 2 ? "paper-2" : "paper-1", 0.34, { pan: pan * 0.6, lowpass: 3200 });
-  }
+  plunge() { void this.once("plunge", 0.8); }
+  surface() { void this.once("surface", 0.75); }
+  /** The back touches the bottom. The hand can let go. */
+  settle() { void this.once("plunge", 0.55, 130, 0.55); }
+  /** The body moves again. Heard at once, before there is anything to see. */
+  leave() { void this.once("plunge", 0.6, 420, 0.7); }
 
-  /** Everything follows the depth. `air` closes it all at the very end. */
-  follow(d: number, breath: number, air: number, now: number) {
+  /** Everything follows the depth. `rested`: 0 to 1, how long at the bottom. */
+  follow(d: number, breath: number, mode: Mode, rested: number, now: number) {
     if (this.over || now - this.last < EVERY_MS) return;
     this.last = now;
     const { ctx, setRoom } = this.audio;
     const t = ctx.currentTime;
-    const under = smooth(CROSS * 0.35, CROSS * 1.1, d);
-    const left = 0.3 + 0.7 * air;
     const to = (p: AudioParam, v: number, tau: number) => p.setTargetAtTime(v, t, tau);
-    to(this.water.gain, under * (0.85 - 0.3 * d) * (1 + 0.16 * breath) * left, 0.14);
-    to(this.dull.frequency, 6000 - 4800 * smooth(0.1, 0.9, d), 0.25);
-    to(this.chords[0].gain, 0.75 * smooth(0.1, 0.34, d) * left, 0.3);
-    to(this.chords[1].gain, 0.7 * smooth(0.36, 0.62, d) * left, 0.35);
-    to(this.chords[2].gain, 0.7 * smooth(0.68, 0.94, d) * left, 0.4);
-    // The room: open at the surface, a wall at once, then far away.
-    const low = d < CROSS ? 20000 * (900 / 20000) ** under : 900 * (300 / 900) ** smooth(CROSS, 0.6, d);
-    setRoom({ gain: 0.8 - 0.22 * under - 0.44 * smooth(CROSS, 1, d), lowpass: low }, 0.22);
+    const up = mode === "rise" || mode === "dip";
+    const under = smooth(CROSS * 0.35, CROSS * 1.1, d);
+
+    // The water never stops, not even in the black. It steps back a little
+    // for the music, and breathes with the body.
+    const deep = mix(0.95 - 0.3 * d, 0.34, rested);
+    to(this.water.gain, under * deep * (1 + 0.18 * breath) * (mode === "rise" ? 1.25 : 1), up ? 0.09 : 0.14);
+    to(this.dull.frequency, 6000 * (520 / 6000) ** smooth(0.05, 1, d), 0.25);
+
+    // The music: a wall first, then a room, then here. Going up it stays
+    // behind, and takes its time to go.
+    const near = smooth(0.44, 1, d);
+    if (near > 0 && !this.started) {
+      this.started = true;
+      this.play();
+    }
+    const level = this.song ? 0.9 : 1.6;
+    to(this.music.gain, level * near ** 1.4, up ? 1.3 : 0.35);
+    to(this.wall.frequency, 160 * (18000 / 160) ** (near ** 2), up ? 0.7 : 0.4);
+
+    // The room above: open, then behind the water, then gone with the light.
+    const low = d < CROSS ? 20000 * (700 / 20000) ** under : 700 * (140 / 700) ** smooth(CROSS, 0.7, d);
+    setRoom({ gain: 0.8 * (1 - 0.35 * under) * (1 - smooth(CROSS, 0.86, d)), lowpass: low }, 0.22);
   }
 
   stop() {
     this.over = true;
+    clearTimeout(this.again);
     // The hub is fading `out` at this very moment. Let it, then stop.
     const until = this.audio.ctx.currentTime + 0.7;
-    this.loops.forEach((s) => { try { s.stop(until); } catch { /* already over */ } });
+    this.playing.forEach((s) => { try { s.stop(until); } catch { /* already over */ } });
+    const { song, songAt } = this;
+    this.song = null;
+    setTimeout(() => {
+      songAt?.disconnect();
+      if (!song) return;
+      song.onerror = song.onended = null;
+      song.pause();
+      song.removeAttribute("src");
+      song.load();
+    }, 700);
   }
 }
+
+/** Seconds until the eyes come out, going up at this speed. */
+export const untilSurface = (d: number, v: number) =>
+  v < 0 ? clamp((d - CROSS * 0.6) / -v, 0, 99) : 99;
