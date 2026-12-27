@@ -1,5 +1,5 @@
 /** The pictures of the room, and which of its variants this visit gets. */
-import type { Frame, V3 } from "./plan";
+import { EYES, SIGN, type Eyes, type Frame, type V3 } from "./plan";
 
 const ART = "/next/image/spaces/cafeteria/";
 const KEY = "cafeteria";
@@ -12,9 +12,10 @@ export function sheet(w: number, h: number) {
 }
 
 /** Written by the script that packs the pictures. */
-type Listed = { variants: number[]; exit: V3; slit: number };
-export type Room = { variant: number; exit: V3; slit: number };
-const PLAIN: Listed = { variants: [0], exit: [7.8, 2.47, 14.95], slit: 0.36 };
+type Listed = { variants: number[]; eyes: Eyes; exit: V3; slit: number };
+export type Room = Omit<Listed, "variants"> & { variant: number };
+const PLAIN: Listed = { variants: [0], eyes: EYES, exit: SIGN, slit: 0.36 };
+export const UNSEEN: Room = { variant: 0, eyes: EYES, exit: SIGN, slit: PLAIN.slit };
 
 /** Any variant but the last one seen here. */
 function choose(variants: number[]) {
@@ -33,7 +34,8 @@ export async function findRoom(): Promise<Room> {
     const res = await fetch(`${ART}room.json`);
     if (res.ok) listed = { ...PLAIN, ...((await res.json()) as Partial<Listed>) };
   } catch { /* the first one, then */ }
-  return { variant: choose(listed.variants), exit: listed.exit, slit: listed.slit };
+  const { variants, eyes, exit, slit } = listed;
+  return { variant: choose(variants), eyes, exit, slit };
 }
 
 function image(name: string) {

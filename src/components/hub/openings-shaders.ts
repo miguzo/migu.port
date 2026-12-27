@@ -163,7 +163,7 @@ void main() {
   // Light on the wall around the hole.
   float strength = min(1.0, uLift / 26.0);
   float near = mask(p).a * smoothstep(-46.0, 14.0, d);
-  o.rgb += (picture(p) * 0.55 + 0.05) * COLD * near * strength * 0.55 * (1.0 - here);
+  o.rgb += (picture(p) * 0.55 + 0.05) * COLD * near * strength * 0.62 * (1.0 - here);
 
   // The hole: whatever paper was there has gone round the fold.
   if (d > 0.0) {

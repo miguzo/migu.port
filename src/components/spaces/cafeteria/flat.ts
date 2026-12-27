@@ -96,7 +96,7 @@ export class FlatRenderer {
     }
 
     const hole = new Path2D();
-    if (look.sides) this.between(hole, look, width, height);
+    if (look.sides && way.open === 1) this.between(hole, look, width, height);
     else this.frame.forEach(([ax, ay], i) => {
       const fx = width / 2 + (ax - width / 2) * look.away;
       const fy = height / 2 + (ay - height / 2) * look.away;

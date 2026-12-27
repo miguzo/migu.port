@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { SpaceProps } from "./types";
 import { FlatRenderer } from "./cafeteria/flat";
 import { approach, frameOutline, TEAR, type Point } from "./cafeteria/hole";
-import { findRoom, loadFilm, loadRound, loadSlit, loadView, sheet, type Film, type Room } from "./cafeteria/pictures";
+import { findRoom, loadFilm, loadRound, loadSlit, loadView, sheet, UNSEEN, type Film, type Room } from "./cafeteria/pictures";
 import {
   around, EDGE, eyeAt, focal, frameFor, limits, onWindow, SLIT, smooth, type Frame,
 } from "./cafeteria/plan";
@@ -142,7 +142,7 @@ export default function Cafeteria(props: SpaceProps) {
     } = null;
 
     // ---------- PICTURES ----------
-    let room: Room = { variant: 0, exit: [0, 0, -1], slit: 0 };
+    let room: Room = UNSEEN;
     let hasView = false;
     let hasRound = false;
     let round: HTMLImageElement | null = null;
@@ -239,7 +239,7 @@ export default function Cafeteria(props: SpaceProps) {
     // ---------- THE WAYS OUT ----------
     /** The sign, in CSS pixels, or null when it is behind. */
     const signAt = () => {
-      const at = onWindow(room.exit, eyeAt(along), head.yaw, head.pitch, lens);
+      const at = onWindow(room.exit, eyeAt(room.eyes, along), head.yaw, head.pitch, lens);
       return at && { x: vw / 2 + at.x, y: vh / 2 + at.y };
     };
     const inFrame = (x: number, y: number) => {

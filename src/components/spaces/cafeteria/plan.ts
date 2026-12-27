@@ -1,13 +1,15 @@
 /**
  * The lens and the two places of the eye, in metres. x runs to the right, y
- * up, z away from the torn wall, which is z = 0. The pictures are made with
- * exactly these numbers.
+ * up, z away from the torn wall, which is z = 0.
  */
 export type V3 = readonly [number, number, number];
 
 /** Behind the hole, and at the table. */
-const STANDING: V3 = [0, 0.95, 0.15];
-const SITTING: V3 = [0.35, 0.9, 3];
+export type Eyes = readonly [V3, V3];
+/** What the pictures come with counts more. This is for when they say nothing. */
+export const EYES: Eyes = [[0, 0.95, 0.15], [-0.05, 0.87, 4.63]];
+/** The middle of the red sign. */
+export const SIGN: V3 = [8.35, 2.62, 14.92];
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 export const smooth = (a: number, b: number, v: number) => {
@@ -16,13 +18,13 @@ export const smooth = (a: number, b: number, v: number) => {
 };
 
 /** Where the eye is in the film, 0 to 1. Only the sign needs to know. */
-export function eyeAt(t: number): V3 {
+export function eyeAt([a, b]: Eyes, t: number): V3 {
   const go = smooth(0, 0.92, t);
   const down = smooth(0.22, 1, t);
   return [
-    STANDING[0] + (SITTING[0] - STANDING[0]) * go,
-    STANDING[1] + (SITTING[1] - STANDING[1]) * down,
-    STANDING[2] + (SITTING[2] - STANDING[2]) * go,
+    a[0] + (b[0] - a[0]) * go,
+    a[1] + (b[1] - a[1]) * down,
+    a[2] + (b[2] - a[2]) * go,
   ];
 }
 
@@ -52,7 +54,7 @@ export const EDGE = (97.5 * Math.PI) / 180;
  * The slice of ceiling behind the strip in the hub: picture pixels around the
  * middle of the tear, and how much of the room they show.
  */
-export const SLIT = { w: 150, h: 350, tangent: 0.325 / 150, up: 0.395, glare: 0.45 };
+export const SLIT = { w: 150, h: 350, tangent: 0.325 / 150, up: 0.395, glare: 0.8 };
 
 /** How far one can turn before the paper has come in from the side. */
 export function limits(f: number, vw: number, vh: number) {
