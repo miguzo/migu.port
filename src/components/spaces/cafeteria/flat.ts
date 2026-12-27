@@ -127,7 +127,7 @@ export class FlatRenderer {
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
 
-    if (way.close > 0 && look.paper > 0) this.paper(hole, look, width, height);
+    if (way.close > 0 && (look.paper > 0 || look.sides)) this.paper(hole, look, width, height);
   }
 
   private room(look: Look, width: number) {
@@ -199,7 +199,7 @@ export class FlatRenderer {
     around.rect(-10, -10, width + 20, height + 20);
     ctx.save();
     ctx.clip(around, "evenodd");
-    ctx.globalAlpha = way.close * look.paper;
+    ctx.globalAlpha = way.close * (look.sides ? 1 : look.paper);
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = lit(0.42, 0.3, 0.12, 0.06, 0.004);
     ctx.fill(around, "evenodd");

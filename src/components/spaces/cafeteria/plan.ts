@@ -10,6 +10,9 @@ export type Eyes = readonly [V3, V3];
 export const EYES: Eyes = [[0, 0.95, 0.15], [-0.05, 0.87, 4.63]];
 /** The middle of the red sign. */
 export const SIGN: V3 = [8.35, 2.62, 14.92];
+/** The dark doorway under it: left, right, top, and the wall it is in. */
+const DOOR = { left: 7.55, right: 9.15, top: 2.3, z: 14.92 };
+export const DOORWAY: readonly [V3, V3] = [[DOOR.left, DOOR.top, DOOR.z], [DOOR.right, 0, DOOR.z]];
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 export const smooth = (a: number, b: number, v: number) => {
@@ -51,7 +54,7 @@ export const focal = (f: Frame, vw: number, vh: number) => Math.max(vw / 2 / f.s
 /** What the round picture covers, in radians each way. */
 export const ROUND = { yaw: (105 * Math.PI) / 180, pitch: (50 * Math.PI) / 180 };
 /** From here on it is behind the torn paper. */
-export const EDGE = (97.5 * Math.PI) / 180;
+export const EDGE = (99 * Math.PI) / 180;
 
 /**
  * The slice of the room behind the strip in the hub: picture pixels around the
@@ -60,14 +63,20 @@ export const EDGE = (97.5 * Math.PI) / 180;
  */
 export const SLIT = { w: 150, h: 350, tangent: 0.19 / 150, up: -0.04, glare: 0.35 };
 
-/** How far one can turn before the paper has come in from the side. */
+/** How far one can turn: until a little of the paper has come in from the side. */
 export function limits(f: number, vw: number, vh: number) {
-  const band = Math.max(104, vw * 0.17);
+  const band = Math.max(72, vw * 0.09);
   return {
     yaw: EDGE - Math.atan((vw / 2 - band) / f),
     pitch: clamp(ROUND.pitch - 0.02 - Math.atan(vh / 2 / f), 0.05, 0.4),
   };
 }
+
+/** How far the eye can look around from the hole, in tangents. */
+export const spare = (f: Frame, k: number, vw: number, vh: number) => ({
+  x: Math.max(0, f.hx - vw / 2 / k),
+  y: Math.max(0, f.hy - vh / 2 / k),
+});
 
 /** Where a point of the room is on the window, in CSS pixels from its middle. */
 export function onWindow(p: V3, eye: V3, yaw: number, pitch: number, f: number) {

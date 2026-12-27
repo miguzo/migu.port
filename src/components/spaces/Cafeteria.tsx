@@ -5,11 +5,12 @@ import { FlatRenderer } from "./cafeteria/flat";
 import { approach, frameOutline, TEAR, type Point } from "./cafeteria/hole";
 import { findRoom, loadFilm, loadRound, loadSlit, loadView, sheet, UNSEEN, type Film, type Room } from "./cafeteria/pictures";
 import {
-  around, EDGE, eyeAt, focal, frameFor, limits, onWindow, SLIT, smooth, type Frame,
+  around, DOORWAY, EDGE, eyeAt, focal, frameFor, limits, onWindow, SLIT, smooth, spare, type Frame, type V3,
 } from "./cafeteria/plan";
 import { CafeteriaRenderer, type Look } from "./cafeteria/renderer";
 import { CafeteriaSound } from "./cafeteria/sound";
 import { PICTURE_H, PICTURE_W } from "@/components/hub/geometry";
+import { leaveOnWall } from "@/components/hub/traces";
 import styles from "./cafeteria/cafeteria.module.css";
 
 /** Through the hole, and back out of it. */
@@ -48,14 +49,18 @@ const TURN = { mouse: 0.8, touch: 1.15 };
 const HEAVY = 0.3;
 const GLIDE_S = 0.32;
 const GIVE = 0.07;
+/** The same from the hole, where the picture has less to give. */
+const PEEK_GIVE = 0.03;
+/** Sitting down, the head comes back to the middle. */
+const PEEK_BACK = 0.4;
 const TAP_PX = 9;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const towards = (from: number, to: number, dt: number, tau: number) => to + (from - to) * Math.exp(-dt / tau);
 /** Past the end it still gives a little, less and less. */
-const soft = (v: number, end: number) => {
+const soft = (v: number, end: number, give = GIVE) => {
   const over = Math.abs(v) - end;
-  return over <= 0 ? v : Math.sign(v) * (end + GIVE * (1 - Math.exp(-over / GIVE)));
+  return over <= 0 ? v : Math.sign(v) * (end + give * (1 - Math.exp(-over / give)));
 };
 
 type Way = "paper" | "exit" | null;
@@ -90,6 +95,7 @@ export default function Cafeteria(props: SpaceProps) {
       if (gone) return;
       gone = true;
       cancelAnimationFrame(raf);
+      if (arrivedAt) leaveOnWall({ torn: true });
       leave.current();
     };
 
@@ -139,6 +145,8 @@ export default function Cafeteria(props: SpaceProps) {
 
     /** `to` is where the hand has turned the head, before any weight. */
     const head = { yaw: 0, pitch: 0, to: { yaw: 0, pitch: 0 } };
+    /** From the hole: how far one looks to the side of it, in tangents. */
+    const peek = { x: 0, y: 0, to: { x: 0, y: 0 } };
     const press = { x: 0, y: 0, amount: 0, to: 0 };
     let hand: null | {
       id: number; way: Way; touch: boolean; x: number; y: number; far: boolean;
@@ -228,6 +236,7 @@ export default function Cafeteria(props: SpaceProps) {
     // ---------- SIZE ----------
     let lens = 1;
     let end = { yaw: 1, pitch: 0.3 };
+    let reach = { x: 0, y: 0 };
     const layout = () => {
       if (vw === window.innerWidth && vh === window.innerHeight) return;
       const first = !vw;
@@ -242,10 +251,15 @@ export default function Cafeteria(props: SpaceProps) {
     };
 
     // ---------- THE WAYS OUT ----------
-    /** The sign, in CSS pixels, or null when it is behind. */
-    const signAt = () => {
-      const at = onWindow(room.exit, eyeAt(room.eyes, along), head.yaw, head.pitch, lens);
-      return at && { x: vw / 2 + at.x, y: vh / 2 + at.y };
+    /** A point of the room, in CSS pixels, or null when it is behind. */
+    const place = (point: V3) => {
+      const at = onWindow(point, eyeAt(room.eyes, along), head.yaw, head.pitch, lens);
+      return at && { x: vw / 2 + at.x - peek.x * lens, y: vh / 2 + at.y + peek.y * lens };
+    };
+    const onDoor = (x: number, y: number, more: number) => {
+      const a = place(DOORWAY[0]);
+      const b = place(DOORWAY[1]);
+      return !!a && !!b && x > a.x - more && x < b.x + more && y > a.y - more && y < b.y + more;
     };
     const inFrame = (x: number, y: number) => {
       const fx = vw / 2 + (x - vw / 2) / away;
@@ -263,9 +277,10 @@ export default function Cafeteria(props: SpaceProps) {
       if (seat === "sitting") {
         if (Math.abs(around(x - vw / 2, y - vh / 2, head.yaw, head.pitch, lens)) > EDGE - 12 / lens) return "paper";
       } else if (!inFrame(x, y)) return "paper";
-      const at = signAt();
-      const reach = touch ? 30 : 24;
-      return at && Math.abs(x - at.x) < reach && Math.abs(y - at.y) < reach ? "exit" : null;
+      const at = place(room.exit);
+      const near = touch ? 30 : 24;
+      if (at && Math.abs(x - at.x) < near && Math.abs(y - at.y) < near) return "exit";
+      return onDoor(x, y, touch ? 12 : 3) ? "exit" : null;
     };
 
     // ---------- COMING AND GOING ----------
@@ -273,7 +288,7 @@ export default function Cafeteria(props: SpaceProps) {
       phase = p === 1 ? "here" : "in";
       since = now;
       el.dataset.ready = "1";
-      sound.enter(p === 1 ? 0.8 : ((IN_MS / 1000) * ARRIVE_AT * 0.85), p === 1);
+      sound.enter(p === 1 ? 0.8 : ((IN_MS / 1000) * ARRIVE_AT * 0.85));
     };
     function back() {
       if (gone || phase === "out") return;
@@ -282,7 +297,7 @@ export default function Cafeteria(props: SpaceProps) {
       since = performance.now();
       glareOut = glare;
       hand = null;
-      delete el.dataset.out;
+      delete el.dataset.hand;
       sound.leave(reduced ? FADE_MS / 1000 : (p * OUT_MS) / 1000, reduced);
       if (reduced) {
         el.style.background = "none";
@@ -296,6 +311,7 @@ export default function Cafeteria(props: SpaceProps) {
       if (seat !== "standing" || phase === "out" || !hasView) return;
       seat = "asked";
       seatAt = performance.now();
+      peek.to = { x: 0, y: 0 };
     };
     const melt = (now: number) => {
       seat = "melt";
@@ -382,12 +398,22 @@ export default function Cafeteria(props: SpaceProps) {
       const k = (touch ? TURN.touch : TURN.mouse) / lens;
       const room = GIVE * 3;
       restAt = 0;
+      if (seat === "standing") {
+        peek.to.x = clamp(peek.to.x - dx * k, -reach.x - PEEK_GIVE * 3, reach.x + PEEK_GIVE * 3);
+        peek.to.y = clamp(peek.to.y + dy * k, -reach.y - PEEK_GIVE * 3, reach.y + PEEK_GIVE * 3);
+      }
+      if (seat !== "sitting") return;
       head.to.yaw = clamp(head.to.yaw - dx * k, -end.yaw - room, end.yaw + room);
       head.to.pitch = clamp(head.to.pitch + dy * k, -end.pitch - room, end.pitch + room);
     };
-    const point = (way: Way) => {
-      if (way) el.dataset.out = way;
-      else delete el.dataset.out;
+    const cursor = { x: 0, y: 0, seen: false };
+    let pointedAs = "";
+    /** A hand on what a click answers, an open one where one can look around. */
+    const point = (x: number, y: number) => {
+      const goes = arrivedAt && phase !== "out" && (seat === "standing" || !!wayAt(x, y, false));
+      if (goes) el.dataset.hand = "go";
+      else if (seat === "sitting") el.dataset.hand = "look";
+      else delete el.dataset.hand;
     };
     const onDown = (e: PointerEvent) => {
       if (hand || e.button !== 0 || !arrivedAt || phase === "out") return;
@@ -400,11 +426,12 @@ export default function Cafeteria(props: SpaceProps) {
         Object.assign(press, at);
         press.to = 1;
       }
-      if (!way) sit();
     };
     const onMove = (e: PointerEvent) => {
       if (!hand) {
-        if (e.pointerType === "mouse") point(wayAt(e.clientX, e.clientY, false));
+        if (e.pointerType !== "mouse") return;
+        Object.assign(cursor, { x: e.clientX, y: e.clientY, seen: true });
+        point(e.clientX, e.clientY);
         return;
       }
       if (e.pointerId !== hand.id) return;
@@ -412,9 +439,9 @@ export default function Cafeteria(props: SpaceProps) {
       if (!hand.far && Math.hypot(e.clientX - hand.x, e.clientY - hand.y) > TAP_PX) {
         hand.far = true;
         press.to = 0;
-        point(null);
+        if (!hand.touch) el.dataset.hand = "held";
       }
-      if (seat === "sitting") turn(e.clientX - last.x, e.clientY - last.y, hand.touch);
+      if (hand.far) turn(e.clientX - last.x, e.clientY - last.y, hand.touch);
       hand.trail.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
       while (hand.trail.length > 2 && e.timeStamp - hand.trail[0].t > 100) hand.trail.shift();
     };
@@ -424,10 +451,15 @@ export default function Cafeteria(props: SpaceProps) {
       hand = null;
       press.to = 0;
       if (e.type === "pointercancel") return;
-      if (way && !far) { back(); return; }
+      // A tap goes. A hand that moved was looking around.
+      if (!far) {
+        if (way) back();
+        else sit();
+      }
+      if (!touch) point(e.clientX, e.clientY);
       const a = trail[0];
       const b = trail[trail.length - 1];
-      if (seat !== "sitting" || !far || e.timeStamp - b.t > 80 || b.t - a.t < 8) return;
+      if (!far || e.timeStamp - b.t > 80 || b.t - a.t < 8) return;
       const k = (GLIDE_S * 1000) / (b.t - a.t);
       turn(clamp((b.x - a.x) * k, -vw * 0.4, vw * 0.4), clamp((b.y - a.y) * k, -vh * 0.2, vh * 0.2), touch);
     };
@@ -440,7 +472,7 @@ export default function Cafeteria(props: SpaceProps) {
         return;
       }
       const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-      if (!step || seat !== "sitting") return;
+      if (!step) return;
       e.preventDefault();
       turn(step[0] * lens * 0.16, step[1] * lens * 0.1, false);
     };
@@ -508,10 +540,23 @@ export default function Cafeteria(props: SpaceProps) {
       const full = focal(frame, vw, vh);
       const slit = way.k / SLIT.tangent;
       lens = p === 1 ? full : slit * (full / slit) ** way.come;
-      if (p === 1) end = limits(full, vw, vh);
+      if (p === 1) {
+        end = limits(full, vw, vh);
+        reach = spare(frame, full, vw, vh);
+      }
       if (!hand) {
         head.to.yaw = clamp(head.to.yaw, -end.yaw, end.yaw);
         head.to.pitch = clamp(head.to.pitch, -end.pitch, end.pitch);
+        peek.to.x = clamp(peek.to.x, -reach.x, reach.x);
+        peek.to.y = clamp(peek.to.y, -reach.y, reach.y);
+      }
+      const lag = seat === "standing" ? HEAVY : PEEK_BACK;
+      if (phase === "out") {
+        peek.x = Math.min(1, p / 0.9) * peek.to.x;
+        peek.y = Math.min(1, p / 0.9) * peek.to.y;
+      } else {
+        peek.x = towards(peek.x, soft(peek.to.x, reach.x, PEEK_GIVE), dt, lag);
+        peek.y = towards(peek.y, soft(peek.to.y, reach.y, PEEK_GIVE), dt, lag);
       }
       if (phase !== "out") {
         head.yaw = towards(head.yaw, soft(head.to.yaw, end.yaw), dt, HEAVY);
@@ -519,25 +564,34 @@ export default function Cafeteria(props: SpaceProps) {
       }
       press.amount = towards(press.amount, press.to, dt, press.to > press.amount ? 0.06 : 0.2);
 
+      // The room has changed under a mouse that lies still.
+      const as = `${arrivedAt > 0} ${seat}`;
+      if (as !== pointedAs && cursor.seen && !hand) {
+        pointedAs = as;
+        point(cursor.x, cursor.y);
+      }
+
       const look: Look = {
         way, frame, focal: lens,
-        up: { x: room.slit * (1 - way.come), y: SLIT.up * (1 - way.come) },
+        up: { x: room.slit * (1 - way.come) + peek.x, y: SLIT.up * (1 - way.come) + peek.y },
         yaw: head.yaw, pitch: head.pitch,
-        blend, seen, glare, lids, away, paper,
+        blend, seen, glare, lids, away,
+        // The frame is behind one's back while one sits.
+        paper: seat === "sitting" && phase !== "out" ? 0 : paper,
         // On the way out it stays until the frame has closed inside it.
         sides: seat === "sitting" && p > 0.42,
         press,
       };
       // Nothing moves in there, so most of the time there is nothing to do.
       const key = [
-        p, head.yaw, head.pitch, ...blend, seen, glare, lids, away, paper, press.amount, way.x, way.y,
+        p, head.yaw, head.pitch, peek.x, peek.y, ...blend, seen, glare, lids, away, paper, press.amount, way.x, way.y,
       ].map((v) => v.toFixed(4)).join();
       if (!force && key === drawn) return;
       force = false;
       drawn = key;
       gl.draw(look, vw, vh, Math.min(window.devicePixelRatio || 1, 2));
 
-      const at = signAt();
+      const at = place(room.exit);
       if (at) exit.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
     };
     raf = requestAnimationFrame(tick);

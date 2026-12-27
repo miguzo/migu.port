@@ -18,7 +18,13 @@
   opacity: 1;
   background: #000;
 }
-.space[data-out] {
+.space[data-hand="look"] {
+  cursor: grab;
+}
+.space[data-hand="held"] {
+  cursor: grabbing;
+}
+.space[data-hand="go"] {
   cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) {

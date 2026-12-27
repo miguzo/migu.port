@@ -28,7 +28,6 @@ export class CafeteriaSound {
     window.addEventListener("pointerup", this.play);
     window.addEventListener("keydown", this.play);
     document.addEventListener("visibilitychange", this.stayAwake);
-    this.load("paper-tear").catch(() => {});
     this.load("paper-back").catch(() => {});
   }
 
@@ -76,10 +75,9 @@ export class CafeteriaSound {
     this.lock = null;
   };
 
-  /** Through the paper. The hub is gone before the piece begins. */
-  enter(seconds: number, quiet: boolean) {
-    this.audio.setRoom({ gain: 0 }, seconds);
-    if (!quiet) void this.paper("paper-tear", 0.6);
+  /** Through the paper, which the hub lets tear. It is gone before the piece begins. */
+  enter(seconds: number) {
+    this.audio.setRoom({ gain: 0, lowpass: 500 }, seconds);
   }
 
   begin() {
