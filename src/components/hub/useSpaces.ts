@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import type { HubAudio, SpaceId, SpaceProps } from "@/components/spaces/types";
 import { loadSpace, parseSpace, warmSpace } from "./registry";
+import { depth, onFoot } from "./version";
 import type { HubSound } from "./useHubAudio";
 
 /** Spaces animate out of the hub picture first, so it stays alive that long. */
@@ -39,6 +40,13 @@ function swallowClick() {
   const done = () => window.removeEventListener("click", stop, true);
   window.addEventListener("click", stop, true);
   setTimeout(done, 100);
+}
+
+/** The address of a space, or of the hub. A version asked for with &v= stays asked for. */
+function addressOf(id?: SpaceId) {
+  const v = new URLSearchParams(window.location.search).get("v");
+  const query = new URLSearchParams({ ...(id && { in: id }), ...(v && { v }) }).toString();
+  return window.location.pathname + (query && `?${query}`);
 }
 
 const addressed = () => parseSpace(new URLSearchParams(window.location.search).get("in"));
@@ -105,13 +113,15 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
   /** From an opening in the picture. Resolves false if it did not open. */
   const enter = useCallback(async (id: SpaceId, pointer?: HeldPointer): Promise<boolean> => {
     if (busy.current || current.current || closed.current) return false;
+    // On foot there is one door to it, and it is not in the wall.
+    if (id === "cafeteria" && onFoot()) return false;
     busy.current = true;
     let detach = () => {};
     let down = pointer !== undefined;
     let mine: Open | null = null;
     const push = () => {
       if (!mine || current.current !== mine || isLeaving.current) return;
-      window.history.pushState(null, "", `${window.location.pathname}?in=${id}`);
+      window.history.pushState(null, "", addressOf(id));
       pushed.current = true;
     };
     if (pointer) {
@@ -150,8 +160,11 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
     }
   }, [show]);
 
-  /** Out of one space and into another. The address follows, back is the hub. */
-  const pass = useCallback(async (key: number, id: SpaceId, far: number) => {
+  /**
+   * Out of one space and into another. The address follows, back is the hub.
+   * On foot, back is the place one comes from, so it gets an entry of its own.
+   */
+  const pass = useCallback(async (key: number, id: SpaceId, far: number, followed = false) => {
     const was = current.current;
     if (!was || was.key !== key || isLeaving.current) return;
     try {
@@ -159,7 +172,10 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
       if (closed.current || current.current !== was || isLeaving.current) return;
       setBehind(was);
       if (!show(id, Space, false, far)) return;
-      window.history.replaceState(null, "", `${window.location.pathname}?in=${id}`);
+      if (!followed) {
+        if (onFoot()) window.history.pushState({ steps: depth() + 1 }, "", addressOf(id) + (id === "floor" ? "&at=yard" : ""));
+        else window.history.replaceState(null, "", addressOf(id));
+      }
       setTimeout(() => {
         was.close(true);
         setBehind((it) => (it === was ? null : it));
@@ -169,6 +185,9 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
       if (current.current === was) finishNow.current(key);
     }
   }, [show]);
+
+  const passNow = useRef(pass);
+  useEffect(() => { passNow.current = pass; });
 
   /** The space is gone: put the hub, its sound and the history back. */
   const finish = useCallback((key: number) => {
@@ -200,7 +219,7 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
       setTimeout(landed, 600);
       window.history.back();
     } else {
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(null, "", addressOf());
     }
     pushed.current = false;
   }, []);
@@ -215,7 +234,10 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
       const id = addressed();
       const now = current.current;
       if (now) {
-        if (id !== now.id) {
+        if (id && id !== now.id && onFoot()) {
+          // Back or forward between two places. The hub is not on the way.
+          void passNow.current(now.key, id, 0, true);
+        } else if (id !== now.id) {
           isLeaving.current = true;
           setLeaving(true);
         }
@@ -246,7 +268,7 @@ export function useSpaces({ entered, sound }: { entered: boolean; sound: HubSoun
       .catch(() => {
         if (cancelled) return;
         // Back to the room, and an address that tells the truth.
-        window.history.replaceState(null, "", window.location.pathname);
+        window.history.replaceState(null, "", addressOf());
         setArriving(null);
       });
     return () => { cancelled = true; };

@@ -1,0 +1,35 @@
+.room {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* The hub's own picture shows until the canvas has the same one ready. */
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+.room[data-ready] {
+  opacity: 1;
+}
+.room[data-hand="go"] {
+  cursor: pointer;
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* For assistive technology and the keyboard. A hand is read by the page itself. */
+.way {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  pointer-events: none;
+}

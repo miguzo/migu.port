@@ -174,4 +174,26 @@ The surfaces below are CC0 1.0. No credit is required.
 | Snow | Window frame, sill | [Plywood](https://polyhaven.com/a/plywood) | Rob Tuytel |
 | Snow | Stains on the window frame | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
 | Snow | Dirt on the glass | [Smear004](https://ambientcg.com/a/Smear004), [SurfaceImperfections016](https://ambientcg.com/a/SurfaceImperfections016) | Lennart Demes, ambientCG |
+
+`public/next/image/spaces/room/` and the sheets `on-carpet`, `on-table`, `on-twig`
+and `on-snow` in `public/next/image/spaces/pages/` are rendered in Blender for this
+site. The miniature is the hub picture itself. The room, the sofa, the carpet, the
+house, the far building, the trees and the wallpaper are made for the site. The
+figure at the window comes from one of Igor's own pictures.
+
+Everything else in them is CC0 1.0. No credit is required.
+
+| Where | What | Asset | By |
+|---|---|---|---|
+| Room | Cup, saucer, teapot | [Tea Set 01](https://polyhaven.com/a/tea_set_01) | James Ray Cock, Rico Cilliers, Jurita Burger |
+| Room | Shape of the pillow | [Throw Pillows 01](https://polyhaven.com/a/throw_pillows_01) | Serhii Khromov |
+| Room | Chair | [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01) | Kuutti Siitonen |
+| Room | Papers | [Office Notepads](https://polyhaven.com/a/office_notepads) | Ulan Cabanilla |
+| Room | Floor, table | [Old Wood Floor](https://polyhaven.com/a/old_wood_floor) | Guillaume Monsergent |
+| Room | Walls under the paper, ceiling | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
+| Room | Box of the miniature | [Plywood](https://polyhaven.com/a/plywood) | Rob Tuytel |
+| House | Boards | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) | Rob Tuytel |
+| Field | Snow | [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
+| Field | Old snow | [Snow014](https://ambientcg.com/a/Snow014) | Lennart Demes, ambientCG |
+| Window | Dirt on the glass | [Smear004](https://ambientcg.com/a/Smear004), [SurfaceImperfections016](https://ambientcg.com/a/SurfaceImperfections016) | Lennart Demes, ambientCG |
 <!-- pictures:end -->
