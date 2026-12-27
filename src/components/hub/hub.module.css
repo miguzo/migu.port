@@ -28,6 +28,35 @@
 }
 
 /*
+ * A phone held upright: the room is larger than the window, and the thumb
+ * moves it. It begins where the desk and the television are, and the edges cut
+ * what stands beside them. What is lit stays in the middle of the window.
+ */
+@media (max-width: 600px) and (orientation: portrait) {
+  .room {
+    touch-action: pan-y pinch-zoom;
+  }
+  .frame {
+    --hub-w: min(170vw, 126.122vh);
+    --pan: calc(var(--hub-w) * -0.165);
+    --tv: 1.45;
+    transform: translateX(var(--pan));
+  }
+  @supports (height: 1dvh) {
+    .frame {
+      --hub-w: min(170vw, 126.122dvh);
+    }
+  }
+}
+.near {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  transform: translateX(calc(var(--pan, 0px) * -1));
+}
+
+/*
  * The recorder while it plays. In its large picture the reel turns: a round
  * piece of that same picture, over itself. In the room its window is lit.
  */
@@ -102,7 +131,7 @@
   transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .closer[data-art="tv"] {
-  transform: scale(1.7);
+  transform: scale(var(--tv, 1.7));
   filter: brightness(1.7);
 }
 /* The same picture again, only where the panes are. */

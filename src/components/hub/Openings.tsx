@@ -13,6 +13,8 @@ import type { HeldPointer } from "./useSpaces";
 import styles from "./hub.module.css";
 
 /** A finger has no hover, so it is shown the movement for this long first. */
+/** On a phone the pool waits this long: a thumb may only want to move the room. */
+const THUMB_MS = 130;
 const PRESS_MS = 350;
 /** A cursor that trembles on an edge does not ring twice. */
 const BRUSH_MS = 500;
@@ -71,18 +73,21 @@ export function OpeningsCanvas({
 
 /** The places to touch. Under the older zones, which win where they overlap. */
 export function OpeningZones({
-  engine, sound, settled, onOpen,
+  engine, sound, settled, slid, onOpen,
 }: {
   engine: EngineRef;
   sound: HubSound;
   /** False while the pointer only happens to lie where it was. */
   settled: () => boolean;
+  /** This touch has moved the room, and is not meant for anything in it. */
+  slid: () => boolean;
   /** Resolves false when the space did not open after all. */
   onOpen: (id: SpaceId, held?: HeldPointer) => Promise<boolean>;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const pressed = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const down = useRef(false);
   const pull = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -148,7 +153,15 @@ export function OpeningZones({
     if (id === "under") {
       if (spot) engine.current?.drop(spot.x, spot.y);
       answer(id);
-      open(id, { id: e.pointerId, touch: e.pointerType === "touch" });
+      const held = { id: e.pointerId, touch: e.pointerType === "touch" };
+      down.current = true;
+      if (!held.touch) open(id, held);
+      else {
+        timer.current = setTimeout(() => {
+          if (slid()) engine.current?.release();
+          else open(id, down.current ? held : undefined);
+        }, THUMB_MS);
+      }
     } else if (id === "cafeteria") {
       e.currentTarget.setPointerCapture(e.pointerId);
       pull.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -174,6 +187,7 @@ export function OpeningZones({
   };
 
   const onUp = (id: SpaceId, e: ReactPointerEvent) => {
+    down.current = false;
     if (id === "cafeteria") {
       const p = pull.current;
       if (!p || p.id !== e.pointerId) return;
@@ -188,6 +202,7 @@ export function OpeningZones({
   };
 
   const onCancel = (id: SpaceId) => {
+    down.current = false;
     pull.current = null;
     engine.current?.pull(null);
     if (id !== "under") engine.current?.hover(id, false);

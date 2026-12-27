@@ -12,10 +12,12 @@ export const FRAME_SIZES = "(max-width: 439px) 98vw, 430px";
 
 /**
  * The hub box: as wide as the window, until the picture (2127 x 1619) would
- * take more than 96% of its height, and never past 1700px. The same formula
+ * take more than 96% of its height, and never past 1700px. On a phone held
+ * upright it is wider than the window. The same formula
  * lays the box out in components/hub/hub.module.css: change both or neither.
  */
-export const HUB_SIZES = "min(100vw, 126.122vh, 1700px)";
+export const HUB_SIZES =
+  "(max-width: 600px) and (orientation: portrait) min(170vw, 126.122vh), min(100vw, 126.122vh, 1700px)";
 
 /** The tv page keeps the box the hub used to have: min(100vw, 900px). */
 export const TV_SIZES = "(max-width: 900px) 100vw, 900px";

@@ -14,6 +14,7 @@ import { boxStyle, PICTURE_BOX } from "@/components/hub/geometry";
 import { ENABLED_SPACES, warmSpace } from "@/components/hub/registry";
 import { SpaceHost } from "@/components/hub/SpaceHost";
 import { useHubAudio } from "@/components/hub/useHubAudio";
+import { useThumb } from "@/components/hub/useThumb";
 import { useSpaces, type HeldPointer } from "@/components/hub/useSpaces";
 import styles from "@/components/hub/hub.module.css";
 
@@ -132,6 +133,7 @@ export default function HomeMenu() {
 
   const imageRef = useRef<HTMLImageElement>(null);
   const pictureRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const engine: EngineRef = useRef(null);
 
   const hoverSound = useRef<HTMLAudioElement | null>(null);
@@ -353,6 +355,13 @@ export default function HomeMenu() {
     return () => window.removeEventListener("pointerdown", onDown, true);
   }, []);
 
+  // The room was moved, not touched: what a finger had lit goes out.
+  const slid = useThumb(frameRef, () => {
+    cancelTap();
+    if (closer === "cv") onLeave();
+    engine.current?.release();
+  });
+
   // ---------- SPACES ----------
   const picture = useCallback(() => {
     const r = pictureRef.current?.getBoundingClientRect();
@@ -481,7 +490,7 @@ export default function HomeMenu() {
           overflow: "hidden",
         }}
       >
-        <div className={styles.frame}>
+        <div ref={frameRef} className={styles.frame}>
           {/* === BACKGROUND === */}
           <div
             style={{
@@ -530,66 +539,68 @@ export default function HomeMenu() {
           </div>
 
           {/* === OVERLAYS === */}
-          {hovered && (
-            <Image
-              src={HOVER_ART[hovered]}
-              alt=""
-              fill
-              sizes={HUB_SIZES}
-              priority
-              onLoad={onLit}
-              className={`${styles.lit} ${closer === hovered ? styles.closer : ""}`}
-              data-art={hovered}
-              style={{
-                objectFit: "contain",
-                position: "absolute",
-                inset: 0,
-                pointerEvents: "none",
-                zIndex: 10,
-              }}
-            />
-          )}
+          <div className={styles.near}>
+            {hovered && (
+              <Image
+                src={HOVER_ART[hovered]}
+                alt=""
+                fill
+                sizes={HUB_SIZES}
+                priority
+                onLoad={onLit}
+                className={`${styles.lit} ${closer === hovered ? styles.closer : ""}`}
+                data-art={hovered}
+                style={{
+                  objectFit: "contain",
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  zIndex: 10,
+                }}
+              />
+            )}
 
-          {/* The panes of the television, clearer from close by. */}
-          {hovered === "tv" && (
-            <div
-              aria-hidden
-              data-art="tv"
-              className={`${styles.lit} ${styles.panes} ${closer === "tv" ? styles.closer : ""}`}
-            >
-              <Image src={HOVER_ART.tv} alt="" fill sizes={HUB_SIZES} loading="eager" style={{ objectFit: "contain" }} />
-            </div>
-          )}
-
-          {/* The reel of the large recorder: a round piece of its picture. */}
-          {hovered === "recorder" && (
-            <div aria-hidden style={{ ...PICTURE_BOX, pointerEvents: "none", zIndex: 11 }}>
-              <div data-reel className={`${styles.reel} ${playing ? styles.turning : ""}`}>
-                <div className={styles.reelPicture}>
-                  <Image src={HOVER_ART.recorder} alt="" fill sizes={HUB_SIZES} loading="eager" />
-                </div>
+            {/* The panes of the television, clearer from close by. */}
+            {hovered === "tv" && (
+              <div
+                aria-hidden
+                data-art="tv"
+                className={`${styles.lit} ${styles.panes} ${closer === "tv" ? styles.closer : ""}`}
+              >
+                <Image src={HOVER_ART.tv} alt="" fill sizes={HUB_SIZES} loading="eager" style={{ objectFit: "contain" }} />
               </div>
-              {playing && (
-                <svg viewBox="0 0 2127 1619" className={styles.running}>
-                  <defs>
-                    <radialGradient id="reel-light" gradientUnits="userSpaceOnUse" cx="1140" cy="722" r="125">
-                      <stop offset="0" stopColor="#ffab4e" stopOpacity="0.62" />
-                      <stop offset="0.35" stopColor="#ee8a2c" stopOpacity="0.4" />
-                      <stop offset="1" stopColor="#b85c14" stopOpacity="0.1" />
-                    </radialGradient>
-                    <radialGradient id="lamp-light">
-                      <stop offset="0" stopColor="#ff5a3c" stopOpacity="1" />
-                      <stop offset="0.24" stopColor="#ff2a14" stopOpacity="0.95" />
-                      <stop offset="0.36" stopColor="#ff2a14" stopOpacity="0.3" />
-                      <stop offset="1" stopColor="#ff2a14" stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-                  <polygon points="1089,632 1244,648 1244,797 1086,782" fill="url(#reel-light)" />
-                  <circle cx="1139" cy="778" r="17" fill="url(#lamp-light)" />
-                </svg>
-              )}
-            </div>
-          )}
+            )}
+
+            {/* The reel of the large recorder: a round piece of its picture. */}
+            {hovered === "recorder" && (
+              <div aria-hidden style={{ ...PICTURE_BOX, pointerEvents: "none", zIndex: 11 }}>
+                <div data-reel className={`${styles.reel} ${playing ? styles.turning : ""}`}>
+                  <div className={styles.reelPicture}>
+                    <Image src={HOVER_ART.recorder} alt="" fill sizes={HUB_SIZES} loading="eager" />
+                  </div>
+                </div>
+                {playing && (
+                  <svg viewBox="0 0 2127 1619" className={styles.running}>
+                    <defs>
+                      <radialGradient id="reel-light" gradientUnits="userSpaceOnUse" cx="1140" cy="722" r="125">
+                        <stop offset="0" stopColor="#ffab4e" stopOpacity="0.62" />
+                        <stop offset="0.35" stopColor="#ee8a2c" stopOpacity="0.4" />
+                        <stop offset="1" stopColor="#b85c14" stopOpacity="0.1" />
+                      </radialGradient>
+                      <radialGradient id="lamp-light">
+                        <stop offset="0" stopColor="#ff5a3c" stopOpacity="1" />
+                        <stop offset="0.24" stopColor="#ff2a14" stopOpacity="0.95" />
+                        <stop offset="0.36" stopColor="#ff2a14" stopOpacity="0.3" />
+                        <stop offset="1" stopColor="#ff2a14" stopOpacity="0" />
+                      </radialGradient>
+                    </defs>
+                    <polygon points="1089,632 1244,648 1244,797 1086,782" fill="url(#reel-light)" />
+                    <circle cx="1139" cy="778" r="17" fill="url(#lamp-light)" />
+                  </svg>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Fetched once the room is there, so a tap lights at once. */}
           {pictureReady && hasEntered && (
@@ -606,25 +617,27 @@ export default function HomeMenu() {
           )}
 
           {/* === OPENINGS TO THE SPACES === */}
-          <OpeningZones engine={engine} sound={sound} settled={settled} onOpen={openSpace} />
+          <OpeningZones engine={engine} sound={sound} settled={settled} slid={slid} onOpen={openSpace} />
 
           {/* The card is out: it is touched where it hangs. */}
           {closer === "cv" && (
-            <div style={{ ...PICTURE_BOX, pointerEvents: "none", zIndex: 21 }}>
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-hidden
-                data-zone="cv"
-                // The drawer keeps the focus. Losing it puts the card away.
-                onMouseDown={(e) => e.preventDefault()}
-                onPointerLeave={(e) => { if (e.pointerType !== "touch") onLeave(); }}
-                onClick={() => fadeOutAndNavigate(CV_URL)}
-                style={{
-                  ...CARD_BOX, position: "absolute", pointerEvents: "auto",
-                  background: "transparent", border: "none", cursor: "pointer",
-                }}
-              />
+            <div className={styles.near} style={{ zIndex: 21 }}>
+              <div style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden
+                  data-zone="cv"
+                  // The drawer keeps the focus. Losing it puts the card away.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerLeave={(e) => { if (e.pointerType !== "touch") onLeave(); }}
+                  onClick={() => fadeOutAndNavigate(CV_URL)}
+                  style={{
+                    ...CARD_BOX, position: "absolute", pointerEvents: "auto",
+                    background: "transparent", border: "none", cursor: "pointer",
+                  }}
+                />
+              </div>
             </div>
           )}
 
