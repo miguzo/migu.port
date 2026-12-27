@@ -2,8 +2,11 @@ import type { SpaceId } from "@/components/spaces/types";
 import { FLAP, GLASS, PICTURE_H, PICTURE_W, POOL, POOL_FAR_LEG } from "./geometry";
 import * as shaders from "./openings-shaders";
 
-/** The picture is served at most 1920 wide, so more pixels would show nothing. */
-const MAX_CANVAS_WIDTH = 1920;
+/**
+ * The picture is served at most 1920 wide, so more pixels would show nothing.
+ * Up to a little over that, keeping the screen's own pixels is still worth it.
+ */
+const MAX_CANVAS_WIDTH = 2300;
 
 /** The traced outlines are drawn at half the picture's size. */
 const MASK_SCALE = 0.5;
@@ -38,12 +41,11 @@ const DROP_SPOTS: readonly (readonly [number, number])[] = [
 ];
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+/** Eases towards a value, and really arrives. */
 const approach = (from: number, to: number, dt: number, tau: number) =>
-  to + (from - to) * Math.exp(-dt / tau);
+  Math.abs(from - to) < 0.004 ? to : to + (from - to) * Math.exp(-dt / tau);
 
 export type OpeningsEngine = {
-  /** Where the image is drawn, relative to the canvas's parent. */
-  layout: () => void;
   hover: (id: SpaceId, on: boolean) => void;
   /** Pointer position in picture pixels, for the pool and the brass. */
   point: (x: number, y: number) => void;
@@ -235,7 +237,7 @@ export function createOpenings(
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.generateMipmap(gl.TEXTURE_2D);
     uploaded = image.currentSrc;
-    // naturalWidth is density-corrected by `sizes`; the bitmap may be larger.
+    // naturalWidth is corrected by `sizes`. The file itself may be larger.
     textureWidth = Number(/[?&]w=(\d+)/.exec(uploaded)?.[1]) || image.naturalWidth;
   };
 
@@ -329,7 +331,6 @@ export function createOpenings(
     const full = over.glass ? 1 : 0.92;
     fog = breathing ? approach(fog, full, dt, 0.55) : approach(fog, resting, dt, 1.7);
     fogRadius = approach(fogRadius, over.glass ? 142 : 72 + 44 * Math.min(1, fog * 1.4), dt, 0.7);
-    if (!over.glass && fog < 0.004) fog = 0;
   };
 
   const stepFlap = (dt: number) => {
@@ -380,7 +381,6 @@ export function createOpenings(
     glints.length = 0;
     drops.length = 0;
     fog = approach(fog, over.glass ? 0.7 : 0, dt, 0.12);
-    if (fog < 0.004) fog = 0;
     fogRadius = 118;
     lift = open ? 1 : pulled ?? (over.cafeteria ? 0.34 : 0);
     if (peeling) {
@@ -489,9 +489,7 @@ export function createOpenings(
     last = now;
     time += dt;
     for (const id of ids) {
-      const to = over[id] ? 1 : 0;
-      warmth[id] = approach(warmth[id], to, dt, reduced ? 0.12 : 0.28);
-      if (!to && warmth[id] < 0.004) warmth[id] = 0;
+      warmth[id] = approach(warmth[id], over[id] ? 1 : 0, dt, reduced ? 0.12 : 0.28);
     }
     if (reduced) stepStill(dt);
     else {
@@ -512,27 +510,16 @@ export function createOpenings(
 
   // ---------- PLACE ----------
   /**
-   * The browser snaps the image to whole device pixels. The canvas takes the
-   * very same ones, otherwise it would sit half a pixel off.
+   * The canvas and the image are given the same CSS box, so the browser snaps
+   * both to the same screen pixels, whatever its rule for that is. All that is
+   * left to do here is to have as many pixels as that box really covers.
    */
   const layout = () => {
-    const parent = canvas.parentElement;
-    if (!parent || !image.naturalWidth) return;
     const dpr = window.devicePixelRatio || 1;
-    const box = parent.getBoundingClientRect();
-    const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
-    const w = image.naturalWidth * scale;
-    const h = image.naturalHeight * scale;
-    const x = box.left + (box.width - w) / 2;
-    const y = box.top + (box.height - h) / 2;
-    const left = Math.round(x * dpr);
-    const top = Math.round(y * dpr);
-    const width = Math.round((x + w) * dpr) - left;
-    const height = Math.round((y + h) * dpr) - top;
-    canvas.style.left = `${left / dpr - box.left}px`;
-    canvas.style.top = `${top / dpr - box.top}px`;
-    canvas.style.width = `${width / dpr}px`;
-    canvas.style.height = `${height / dpr}px`;
+    const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const width = Math.round(box.right * dpr) - Math.round(box.left * dpr);
+    const height = Math.round(box.bottom * dpr) - Math.round(box.top * dpr);
     const shrink = Math.min(1, MAX_CANVAS_WIDTH / width);
     const cw = Math.max(1, Math.round(width * shrink));
     const ch = Math.max(1, Math.round(height * shrink));
@@ -564,7 +551,6 @@ export function createOpenings(
   schedule();
 
   return {
-    layout,
     hover: (id, on) => {
       over[id] = on;
       if (id === "glass" && on) nextBreath = Math.min(nextBreath, time + 0.05);

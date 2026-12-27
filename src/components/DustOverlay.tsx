@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
  * snow or a dirty lens. It also costs no image weight and stays tunable.
  *
  * The motes are drawn additively, so they glow faintly over the dark parts of
- * the room and stay almost invisible over the lit plinth — which is how real
+ * the room and stay almost invisible over the lit plinth, which is how real
  * dust behaves.
  */
 export function DustOverlay({
@@ -128,7 +128,7 @@ export function DustOverlay({
         if (m.x < art.x - 6) m.x = art.x + art.w + 6;
         if (m.x > art.x + art.w + 6) m.x = art.x - 6;
 
-        // Just enough halo to keep a sub-pixel mote from disappearing —
+        // Just enough halo to keep a sub-pixel mote from disappearing:
         // a tight falloff, not a bloom.
         const glow = m.r * 1.7 * Math.sqrt(scale);
         const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, glow);

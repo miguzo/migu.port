@@ -146,9 +146,12 @@ vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
 void main() {
   float along = dot(p, vec2(0.17000, 0.98545));
   float wave = sin(along * 0.021 + uTime * 1.7) * 0.5 + sin(along * 0.047 - uTime * 2.6) * 0.3;
-  float lift = max(0.0, uLift * (1.0 + 0.22 * wave * uFlutter));
+  float lift = max(0.0, uLift + min(uLift, 18.0) * 0.24 * wave * uFlutter);
   float s = dot(p, N);
-  float fold = EDGE - lift;
+  // The left side never comes off: the fold stops where the strip is stuck.
+  float stuck = -78.0 - 38.0 * smoothstep(1060.0, 1150.0, along)
+              + 11.0 * smoothstep(1290.0, 1345.0, along);
+  float fold = max(EDGE - lift, stuck);
   float d = s - fold;
   float r = uCurl;
   float here = paper(p);
@@ -161,7 +164,8 @@ void main() {
 
   // The hole: whatever paper was there has gone round the fold.
   if (d > 0.0) {
-    float under = 0.80 + 0.20 * smoothstep(0.0, r * 2.2, d);
+    float under = 0.76 + 0.24 * smoothstep(0.0, r * 2.6, d);
+    under *= mix(1.0, 0.86, smoothstep(1100.0, 1360.0, p.y));
     o = over(vec4(COLD * under, 1.0) * here, o);
   }
 
@@ -188,7 +192,9 @@ void main() {
     float a = paper(q);
     float turn = clamp((d + r) / (2.0 * r), 0.0, 1.0);
     float fibre = noise(q * vec2(0.55, 0.16)) * 0.6 + noise(q * 0.9) * 0.4;
-    vec3 c = vec3(0.70, 0.665, 0.60) * (0.80 + 0.22 * fibre);
+    vec3 c = vec3(0.83, 0.79, 0.715) * (0.84 + 0.18 * fibre);
+    // Not quite flat: it bulges a little between the fold and its free edge.
+    c *= 0.88 + 0.12 * smoothstep(0.0, 40.0, -d);
     c *= mix(0.96, 0.62, smoothstep(0.45, 1.0, turn));
     // Thin paper: the light behind comes through close to the fold.
     c += COLD * 0.20 * smoothstep(0.5, 0.95, turn) * strength;

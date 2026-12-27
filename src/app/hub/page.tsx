@@ -436,31 +436,32 @@ export default function HomeMenu() {
               transition: "filter 0.3s ease",
             }}
           >
-            <Image
-              ref={imageRef}
-              src="/next/image/carsnew.png"
-              alt="Menu principal"
-              fill
-              priority
-              sizes={HUB_SIZES}
-              onLoad={() => setPictureReady(true)}
-              style={{
-                objectFit: "contain",
-                objectPosition: "center",
-                pointerEvents: "none",
-              }}
-            />
-            {/* The openings move. Same box, so they blur with the picture. */}
-            <OpeningsCanvas
-              engine={engine}
-              image={imageRef}
-              paused={spaces.covered || !hasEntered}
-              reduced={reduced}
-            />
+            {/* The image fills a box of its own ratio instead of being
+                letterboxed by object-fit, so that the canvas over it can have
+                the very same box. */}
+            <div ref={pictureRef} data-picture style={PICTURE_BOX}>
+              <Image
+                ref={imageRef}
+                src="/next/image/carsnew.png"
+                alt="Menu principal"
+                fill
+                priority
+                sizes={HUB_SIZES}
+                onLoad={() => setPictureReady(true)}
+                style={{ pointerEvents: "none" }}
+              />
+              {/* The openings move. */}
+              <OpeningsCanvas
+                engine={engine}
+                image={imageRef}
+                paused={spaces.covered || !hasEntered}
+                reduced={reduced}
+              />
+            </div>
           </div>
 
           {/* Dust drifts in front of the scene, behind the hotzones. */}
-          <div ref={pictureRef} style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
+          <div style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
             <DustOverlay paused={spaces.covered} />
           </div>
 

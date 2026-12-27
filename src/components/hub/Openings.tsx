@@ -22,8 +22,9 @@ export type EngineRef = MutableRefObject<OpeningsEngine | null>;
 
 /**
  * The movement of the openings, painted over the picture and only where it
- * moves. It goes inside the element that holds the picture, so it is blurred
- * with it when an object is hovered. Decorative: without it everything opens.
+ * moves. It goes beside the image, in the same box: it lines up with it to the
+ * pixel and is blurred with it when an object is hovered. Decorative: without
+ * it everything still opens.
  */
 export function OpeningsCanvas({
   engine, image, paused, reduced,
@@ -57,7 +58,9 @@ export function OpeningsCanvas({
       ref={canvas}
       aria-hidden
       data-openings
-      style={{ position: "absolute", pointerEvents: "none" }}
+      style={{
+        position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none",
+      }}
     />
   );
 }
@@ -172,7 +175,7 @@ export function OpeningZones({
   const lastType = useRef("mouse");
 
   return (
-    <div ref={layer} data-picture style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
+    <div ref={layer} style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
       {OPENINGS.filter((o) => ENABLED_SPACES.has(o.id)).map((o) => {
         const box = boxStyle(o.box);
         const touch = o.touchBox && boxStyle(o.touchBox);
