@@ -22,12 +22,24 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | floor-snow/step-out.mp3 | Three steps in deep snow, slowed. [fs 379212] |
 | floor-snow/step-in.mp3 | Two of the same steps. [fs 379212] |
 | floor-snow/wood.mp3 | A dry tree creaking, slowed. [fs 95264] |
+| floor-snow/wind.mp3 | A snow storm at an open window, only the low part. [aporee_66563_76969] |
+| floor-snow/pulls.mp3 | Three recordings of steps in snow, slowed, and boots on a pile of ice cubes for the crust. [fs 382275], [fs 379212], [fs 262699], [fs 405633], [fs 405634] |
 | under/water.mp3 | Two hydrophones in the sinking pipe of a fountain, a washbasin emptying heard from inside and slowed, a pond at half speed, bubbles. [aporee_40629_46396], [fs 190917], [aporee_60813_69891], [fs 190914] |
 | under/plunge.mp3 | A ball pushed under in a bathtub, bubbles in a washbasin, and a synthesised low tone for the pressure. [fs 406664], [fs 406668], [fs 406672], [fs 190914] |
 | under/surface.mp3 | Bubbles backwards, the fountain pipe, a ball coming up in a bathtub, a hand in water. [fs 190914], [aporee_40629_46396], [fs 406670], [fs 406668], [fs 431627] |
 | under/chord-3.mp3 | G under it, D, C sharp, F sharp. One throat singer, the men, the cellos. [fs 220058], [fs 401003], [fs 372833], [fs 372824] |
 | cafeteria/paper-tear.mp3 | A newspaper torn slowly, masking tape for the glue, one more tear at the end. [fs 378299], [fs 235502], [fs 90801] |
 | cafeteria/paper-back.mp3 | A newspaper, a cardboard box falling, a paper tear. [fs 429508], [fs 215473], [fs 406399] |
+| cafeteria/ballast.mp3 | The lamps of a library hall and of a ticket office, only what never stops in them, gym lights brought down to 50 Hz mains, and a synthesised 100 Hz buzz. [aporee_15191_17720], [aporee_26358_30448], [fs 262510] |
+| cafeteria/fridge.mp3 | A snack machine in a theatre. The two shudders are cans falling in another one. [aporee_31108_35772], [fs 250194] |
+| cafeteria/room.mp3 | Noise with the colour of a quiet old house. [aporee_34600_39771] |
+| cafeteria/window.mp3 | A snow storm at an open window, closed again by a filter. [aporee_66563_76969] |
+| cafeteria/plate.mp3 | A blow on metal, a metal box tapped, the dial of an old camera for the lever. [fs 164220], [fs 104368], [fs 412546] |
+| cafeteria/machines-off.mp3 | A small compressor switched off, slowed, a metal box tapped, two empty bottles. [fs 426817], [fs 104368], [fs 416285] |
+| cafeteria/starters.mp3 | The dial of an old camera, a teaspoon, gym lights, and a synthesised spark. [fs 412546], [fs 60469], [fs 262510] |
+| cafeteria/ticks.mp3 | A metal box tapped, made small, and a teaspoon. [fs 104368], [fs 60469] |
+| cafeteria/steps.mp3 | Seventeen steps, from two recordings of flat shoes on tiles and one on concrete. [fs 138093], [fs 138095], [fs 431902] |
+| cafeteria/echo.mp3 | Synthesised. The echo of the room, for the other files. |
 | glass/breath-in.mp3 | A woman breathing in. [fs 318084] |
 | glass/breath-out-1.mp3 | The same woman breathing out. [fs 318084] |
 | glass/breath-out-2.mp3 | The same woman, the end of a sigh, without the voice. [fs 318089] |
@@ -42,9 +54,13 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | Id | Title | By | Licence | Page |
 |---|---|---|---|---|
 | fs 104008 | Wood_Scraping_Close_1.aif | RutgerMuller | CC0 1.0 | https://freesound.org/s/104008/ |
+| fs 104368 | Metal Object Tapped.aif | RutgerMuller | CC0 1.0 | https://freesound.org/s/104368/ |
 | fs 104670 | fingerbowl-1.wav | galeku | CC0 1.0 | https://freesound.org/s/104670/ |
+| fs 138093 | walking_footsteps_flat_shoes_tile_floor_5.wav | daboy291 | CC0 1.0 | https://freesound.org/s/138093/ |
+| fs 138095 | walking_footsteps_flat_shoes_tile_floor_8.wav | daboy291 | CC0 1.0 | https://freesound.org/s/138095/ |
 | fs 148948 | Squeak_window_2.wav | Adam_N | CC0 1.0 | https://freesound.org/s/148948/ |
 | fs 148949 | Squeak_window_1.wav | Adam_N | CC0 1.0 | https://freesound.org/s/148949/ |
+| fs 164220 | Thud_metallic_1.wav | Adam_N | CC0 1.0 | https://freesound.org/s/164220/ |
 | fs 164494 | Creak_floorboard 01.wav | Adam_N | CC0 1.0 | https://freesound.org/s/164494/ |
 | fs 171248 | KettleBoiling | Oddworld | CC0 1.0 | https://freesound.org/s/171248/ |
 | fs 188204 | Wooden chair, slide scrape on wood floor.wav | SpliceSound | CC0 1.0 | https://freesound.org/s/188204/ |
@@ -55,6 +71,9 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | fs 220058 | kargyraa Throat Singing | Hjaarlmarch | CC0 1.0 | https://freesound.org/s/220058/ |
 | fs 221650 | Footstep Drag Indoors .wav | abbahoot | CC0 1.0 | https://freesound.org/s/221650/ |
 | fs 235502 | masking tape_pull and tear_long.wav | ekfink | CC0 1.0 | https://freesound.org/s/235502/ |
+| fs 250194 | Vending machine | Emma7073 | CC0 1.0 | https://freesound.org/s/250194/ |
+| fs 262510 | Gym Lights Powering Up | OBXJohn | CC0 1.0 | https://freesound.org/s/262510/ |
+| fs 262699 | Walking on Snow | mamos2 | CC0 1.0 | https://freesound.org/s/262699/ |
 | fs 26345 | kettle emptying then filling up.flac | Streety | CC0 1.0 | https://freesound.org/s/26345/ |
 | fs 318084 | Sigh_1_Female | Drkvixn91 | CC0 1.0 | https://freesound.org/s/318084/ |
 | fs 318089 | Sigh_3_Female | Drkvixn91 | CC0 1.0 | https://freesound.org/s/318089/ |
@@ -65,8 +84,11 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | fs 372833 | Cello Section - vibrato sustain - D3 (susvib_D2_v3_1.wav) | Samulis | CC0 1.0 | https://freesound.org/s/372833/ |
 | fs 378299 | tearing newspaper.wav | 13GPanska_Langerova_Lucie | CC0 1.0 | https://freesound.org/s/378299/ |
 | fs 379212 | walking in the deep snow | 13F_Panska_Petruzelova_Anna | CC0 1.0 | https://freesound.org/s/379212/ |
+| fs 382275 | Footsteps in snow.wav | XiiiSamples | CC0 1.0 | https://freesound.org/s/382275/ |
 | fs 388518 | SlippersOnWoodenFloor.wav | singingmonk02 | CC0 1.0 | https://freesound.org/s/388518/ |
 | fs 401003 | intonation_o.wav | deniskolokol | CC0 1.0 | https://freesound.org/s/401003/ |
+| fs 405633 | footsteps - ice 02.wav | Anthousai | CC0 1.0 | https://freesound.org/s/405633/ |
+| fs 405634 | footsteps - ice 01.wav | Anthousai | CC0 1.0 | https://freesound.org/s/405634/ |
 | fs 406399 | PaperWariations-002.wav | kretopi | CC0 1.0 | https://freesound.org/s/406399/ |
 | fs 406664 | Head dunk into bathtub_deeper water splash.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406664/ |
 | fs 406668 | Head dunk into bathtub_medium water splash.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406668/ |
@@ -74,9 +96,12 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | fs 406672 | Head struggling under water_water moves up and down.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406672/ |
 | fs 412546 | Nikon FM2 dial a.wav | hmilleo | CC0 1.0 | https://freesound.org/s/412546/ |
 | fs 412549 | old drawer.wav | hmilleo | CC0 1.0 | https://freesound.org/s/412549/ |
+| fs 416285 | empty bottles bumping together | Fugeni | CC0 1.0 | https://freesound.org/s/416285/ |
 | fs 418016 | Dripping Faucet 3 | derjuli | CC0 1.0 | https://freesound.org/s/418016/ |
+| fs 426817 | air_compressor_on_off_short.wav | StarTowerStudio | CC0 1.0 | https://freesound.org/s/426817/ |
 | fs 429508 | Crumpling Newspaper.aif | settings | CC0 1.0 | https://freesound.org/s/429508/ |
 | fs 431627 | Water, Gentle Movement.wav | Daen23 | CC0 1.0 | https://freesound.org/s/431627/ |
+| fs 431902 | Footsteps on concrete | callumgrgbrrgbrvb | CC0 1.0 | https://freesound.org/s/431902/ |
 | fs 434344 | Buzzing old fridge | draftcraft | CC0 1.0 | https://freesound.org/s/434344/ |
 | fs 60469 | teasounds_click.03.wav | thumpmonk | CC0 1.0 | https://freesound.org/s/60469/ |
 | fs 60475 | teasounds_trans.02.wav | thumpmonk | CC0 1.0 | https://freesound.org/s/60475/ |
@@ -84,7 +109,10 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | fs 95264 | tree_creak_06.wav | Department64 | CC0 1.0 | https://freesound.org/s/95264/ |
 | aporee_13335_15645 | Poznan, Windy Hill district, kitchen - refrigerator | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_13335_15645 |
 | aporee_14139_16468 | Sollefteå, Sverige - Walking in the apartment | Björn Eriksson | Public Domain Mark 1.0 | https://archive.org/details/aporee_14139_16468 |
+| aporee_15191_17720 | Poznan, Piatkowo district, library entrance - lamp buzz | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_15191_17720 |
 | aporee_21974_25526 | 3050 Humlebæk, Danmark - floor | radio aporee contributor | Public Domain Mark 1.0 | https://archive.org/details/aporee_21974_25526 |
+| aporee_26358_30448 | Madrid, CaixaForum - lights over ticket office | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_26358_30448 |
+| aporee_31108_35772 | Poznan, Grand Theater - vending machine | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_31108_35772 |
 | aporee_34600_39771 | Quiet atmosphere of an old House, 6 avenue Galliéni, 09200 Saint-Girons, France - Quiet atmosphere in a bathroom in an old house | radio aporee contributor | Public Domain Mark 1.0 | https://archive.org/details/aporee_34600_39771 |
 | aporee_40629_46396 | Utena, Lithuania, underwater at sinking pipe | alas23/sala | Public Domain Mark 1.0 | https://archive.org/details/aporee_40629_46396 |
 | aporee_55704_63669 | 14 Rue Roger Verlomme, 75003 Paris, France - AMB_PARIS_EVENING_RUE ROGER VERLOMME_MS SCHOEPS MATRICED | henry.yohann | Public Domain Mark 1.0 | https://archive.org/details/aporee_55704_63669 |
