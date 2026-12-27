@@ -9,10 +9,14 @@ type SpaceModule = { default: ComponentType<SpaceProps> };
  * its address is ignored.
  */
 const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
-  floor: () => import("@/components/spaces/Floor"),
-  // under: () => import("@/components/spaces/Under"),
-  // cafeteria: () => import("@/components/spaces/Cafeteria"),
-  // glass: () => import("@/components/spaces/Glass"),
+  // Two versions, to compare: &v=snow in the address opens the second one.
+  floor: () =>
+    new URLSearchParams(window.location.search).get("v") === "snow"
+      ? import("@/components/spaces/FloorSnow")
+      : import("@/components/spaces/Floor"),
+  under: () => import("@/components/spaces/Under"),
+  cafeteria: () => import("@/components/spaces/Cafeteria"),
+  glass: () => import("@/components/spaces/Glass"),
 };
 
 export const ENABLED_SPACES: ReadonlySet<SpaceId> = new Set(
