@@ -18,31 +18,98 @@ The freesound clips come from FSD50K (Fonseca et al., doi.org/10.5281/zenodo.406
 | floor/swing.mp3 | A dry tree creaking, slowed down, a floorboard, a twisted rubber cable. [fs 95264], [aporee_21974_25526], [fs 330247] |
 | floor/swing-2.mp3 | The same three, another moment, backwards. [fs 95264], [aporee_21974_25526], [fs 330247] |
 | floor/pullback.mp3 | A wooden chair dragged on a wooden floor, a plank scraped, an old drawer, hands on a cardboard box, a box put down. [fs 188204], [fs 104008], [fs 412549], [fs 334214], [fs 215473] |
+| under/water.mp3 | Two hydrophones in the sinking pipe of a fountain, a washbasin emptying heard from inside and slowed, a pond at half speed, bubbles. [aporee_40629_46396], [fs 190917], [aporee_60813_69891], [fs 190914] |
+| under/plunge.mp3 | A ball pushed under in a bathtub, bubbles in a washbasin, and a synthesised low tone for the pressure. [fs 406664], [fs 406668], [fs 406672], [fs 190914] |
+| under/surface.mp3 | Bubbles backwards, the fountain pipe, a ball coming up in a bathtub, a hand in water. [fs 190914], [aporee_40629_46396], [fs 406670], [fs 406668], [fs 431627] |
+| under/chord-1.mp3 | B and F sharp. Cello section, men holding a note together far away, noise for the bow. [fs 372833], [fs 372819], [fs 401002] |
+| under/chord-2.mp3 | B, D and A. The same men, closer, and the cellos. [fs 401003], [fs 401007], [fs 372833], [fs 372819] |
+| under/chord-3.mp3 | G under it, D, C sharp, F sharp. One throat singer, the men, the cellos. [fs 220058], [fs 401003], [fs 372833], [fs 372824] |
+| under/paper-1.mp3 | A newspaper crumpled, slowed and closed down, a hand in water. [fs 429508], [fs 431627] |
+| under/paper-2.mp3 | The same, another moment. [fs 429508], [fs 431627] |
+| cafeteria/ballast.mp3 | The lamps of a library hall and of a ticket office, only what never stops in them, gym lights brought down to 50 Hz mains, and a synthesised 100 Hz buzz. [aporee_15191_17720], [aporee_26358_30448], [fs 262510] |
+| cafeteria/fridge.mp3 | A snack machine in a theatre. The two shudders are cans falling in another one. [aporee_31108_35772], [fs 250194] |
+| cafeteria/snow.mp3 | Outside a door in the north of Sweden, with snow falling on a metal roof, and a window open on a snow storm. [aporee_62825_72278], [aporee_66563_76969] |
+| cafeteria/paper-tear.mp3 | A newspaper torn slowly, masking tape for the glue, one more tear at the end. [fs 378299], [fs 235502], [fs 90801] |
+| cafeteria/paper-back.mp3 | A newspaper, a cardboard box falling, a paper tear. [fs 429508], [fs 215473], [fs 406399] |
+| cafeteria/steps-snow.mp3 | Somebody passing in the snow, put back in the order of an arrival, and deep snow for the last steps. [fs 422630], [fs 379212] |
+| glass/breath-in.mp3 | A woman breathing in. [fs 318084] |
+| glass/breath-out-1.mp3 | The same woman breathing out. [fs 318084] |
+| glass/breath-out-2.mp3 | The same woman, the end of a sigh, without the voice. [fs 318089] |
+| glass/finger-loop.mp3 | A foot dragged on a floor for the skin, a hand in water, a finger down a window. [fs 221650], [fs 431627], [fs 148949] |
+| glass/finger-end-1.mp3 | A finger down a window, the last squeak. [fs 148948], [fs 221650] |
+| glass/finger-end-2.mp3 | Another one. [fs 148949], [fs 221650] |
+| glass/close.mp3 | Two quiet flats heard through the resonances of a small wooden box, a newspaper, a floorboard, an old drawer, a dry tree. [aporee_14139_16468], [aporee_34600_39771], [fs 429508], [fs 164494], [fs 412549], [fs 95264] |
+| glass/drop.mp3 | A dripping tap, a hand in water cut very small, a drop in a glazed bowl. [fs 418016], [fs 431627], [fs 104670] |
+| cafeteria/tube-on-1.mp3 | Gym lights powering up, a camera for the starter, a tea cup for the ping, a synthesised 100 Hz buzz. [fs 262510], [fs 412546], [fs 60469] |
+| cafeteria/tube-off-1.mp3 | Gym lights powering up, a camera for the relay, a tea cup and a metal box for the ring, a little synthesised buzz. [fs 262510], [fs 412546], [fs 60469], [fs 400866] |
+| cafeteria/tube-on-2.mp3 | Gym lights powering up, a camera for the starter, a tea cup for the ping, a synthesised 100 Hz buzz. [fs 262510], [fs 412546], [fs 60469] |
+| cafeteria/tube-off-2.mp3 | Gym lights powering up, a camera for the relay, a tea cup and a metal box for the ring, a little synthesised buzz. [fs 262510], [fs 412546], [fs 60469], [fs 400866] |
+| cafeteria/tube-on-3.mp3 | Gym lights powering up, a camera for the starter, a tea cup for the ping, a synthesised 100 Hz buzz. [fs 262510], [fs 412546], [fs 60469] |
+| cafeteria/tube-off-3.mp3 | Gym lights powering up, a camera for the relay, a tea cup and a metal box for the ring, a little synthesised buzz. [fs 262510], [fs 412546], [fs 60469], [fs 400866] |
 
 ### Recordings
 
 | Id | Title | By | Licence | Page |
 |---|---|---|---|---|
 | fs 104008 | Wood_Scraping_Close_1.aif | RutgerMuller | CC0 1.0 | https://freesound.org/s/104008/ |
+| fs 104670 | fingerbowl-1.wav | galeku | CC0 1.0 | https://freesound.org/s/104670/ |
+| fs 148948 | Squeak_window_2.wav | Adam_N | CC0 1.0 | https://freesound.org/s/148948/ |
+| fs 148949 | Squeak_window_1.wav | Adam_N | CC0 1.0 | https://freesound.org/s/148949/ |
 | fs 164494 | Creak_floorboard 01.wav | Adam_N | CC0 1.0 | https://freesound.org/s/164494/ |
 | fs 171248 | KettleBoiling | Oddworld | CC0 1.0 | https://freesound.org/s/171248/ |
 | fs 188204 | Wooden chair, slide scrape on wood floor.wav | SpliceSound | CC0 1.0 | https://freesound.org/s/188204/ |
+| fs 190914 | sink_washbasin_faucet_hydrophone01.wav | SwampCommand | CC0 1.0 | https://freesound.org/s/190914/ |
+| fs 190917 | emptied_sink_washbasin_faucet_hydrophone.wav | SwampCommand | CC0 1.0 | https://freesound.org/s/190917/ |
 | fs 214850 | coffeeCupAndSpoon_01.wav | kikuchiyo | CC0 1.0 | https://freesound.org/s/214850/ |
 | fs 215473 | CardboardBoxes_03.wav | JoeNovice | CC0 1.0 | https://freesound.org/s/215473/ |
+| fs 220058 | kargyraa Throat Singing | Hjaarlmarch | CC0 1.0 | https://freesound.org/s/220058/ |
 | fs 221650 | Footstep Drag Indoors .wav | abbahoot | CC0 1.0 | https://freesound.org/s/221650/ |
+| fs 235502 | masking tape_pull and tear_long.wav | ekfink | CC0 1.0 | https://freesound.org/s/235502/ |
+| fs 250194 | Vending machine | Emma7073 | CC0 1.0 | https://freesound.org/s/250194/ |
+| fs 262510 | Gym Lights Powering Up | OBXJohn | CC0 1.0 | https://freesound.org/s/262510/ |
 | fs 26345 | kettle emptying then filling up.flac | Streety | CC0 1.0 | https://freesound.org/s/26345/ |
+| fs 318084 | Sigh_1_Female | Drkvixn91 | CC0 1.0 | https://freesound.org/s/318084/ |
+| fs 318089 | Sigh_3_Female | Drkvixn91 | CC0 1.0 | https://freesound.org/s/318089/ |
 | fs 330247 | Rubber squeeze 8.wav | Adam_N | CC0 1.0 | https://freesound.org/s/330247/ |
 | fs 334214 | Cardboard Box with Tape | Sethroph | CC0 1.0 | https://freesound.org/s/334214/ |
 | fs 371265 | old camera.wav | Plutoniumisotop | CC0 1.0 | https://freesound.org/s/371265/ |
+| fs 372819 | Cello Section - vibrato sustain - D3 (susvib_D2_v1_1.wav) | Samulis | CC0 1.0 | https://freesound.org/s/372819/ |
+| fs 372824 | Cello Section - vibrato sustain - E#3 (susvib_F2_v1_1.wav) | Samulis | CC0 1.0 | https://freesound.org/s/372824/ |
+| fs 372833 | Cello Section - vibrato sustain - D3 (susvib_D2_v3_1.wav) | Samulis | CC0 1.0 | https://freesound.org/s/372833/ |
+| fs 378299 | tearing newspaper.wav | 13GPanska_Langerova_Lucie | CC0 1.0 | https://freesound.org/s/378299/ |
+| fs 379212 | walking in the deep snow | 13F_Panska_Petruzelova_Anna | CC0 1.0 | https://freesound.org/s/379212/ |
 | fs 388518 | SlippersOnWoodenFloor.wav | singingmonk02 | CC0 1.0 | https://freesound.org/s/388518/ |
+| fs 400866 | metallic thumps.wav | eardeer | CC0 1.0 | https://freesound.org/s/400866/ |
+| fs 401002 | 3-intonation_bea.wav | deniskolokol | CC0 1.0 | https://freesound.org/s/401002/ |
+| fs 401003 | intonation_o.wav | deniskolokol | CC0 1.0 | https://freesound.org/s/401003/ |
+| fs 401007 | intonation_ki.wav | deniskolokol | CC0 1.0 | https://freesound.org/s/401007/ |
+| fs 406399 | PaperWariations-002.wav | kretopi | CC0 1.0 | https://freesound.org/s/406399/ |
+| fs 406664 | Head dunk into bathtub_deeper water splash.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406664/ |
+| fs 406668 | Head dunk into bathtub_medium water splash.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406668/ |
+| fs 406670 | Head struggling under water_slower speed.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406670/ |
+| fs 406672 | Head struggling under water_water moves up and down.wav | tlcolbe | CC0 1.0 | https://freesound.org/s/406672/ |
 | fs 412546 | Nikon FM2 dial a.wav | hmilleo | CC0 1.0 | https://freesound.org/s/412546/ |
 | fs 412549 | old drawer.wav | hmilleo | CC0 1.0 | https://freesound.org/s/412549/ |
+| fs 418016 | Dripping Faucet 3 | derjuli | CC0 1.0 | https://freesound.org/s/418016/ |
+| fs 422630 | Steps on snow passing by | Aurelon | CC0 1.0 | https://freesound.org/s/422630/ |
+| fs 429508 | Crumpling Newspaper.aif | settings | CC0 1.0 | https://freesound.org/s/429508/ |
+| fs 431627 | Water, Gentle Movement.wav | Daen23 | CC0 1.0 | https://freesound.org/s/431627/ |
 | fs 434344 | Buzzing old fridge | draftcraft | CC0 1.0 | https://freesound.org/s/434344/ |
 | fs 60469 | teasounds_click.03.wav | thumpmonk | CC0 1.0 | https://freesound.org/s/60469/ |
 | fs 60475 | teasounds_trans.02.wav | thumpmonk | CC0 1.0 | https://freesound.org/s/60475/ |
+| fs 90801 | Ripping Paper.wav | fotoshop | CC0 1.0 | https://freesound.org/s/90801/ |
 | fs 95264 | tree_creak_06.wav | Department64 | CC0 1.0 | https://freesound.org/s/95264/ |
 | aporee_13335_15645 | Poznan, Windy Hill district, kitchen - refrigerator | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_13335_15645 |
+| aporee_14139_16468 | Sollefteå, Sverige - Walking in the apartment | Björn Eriksson | Public Domain Mark 1.0 | https://archive.org/details/aporee_14139_16468 |
+| aporee_15191_17720 | Poznan, Piatkowo district, library entrance - lamp buzz | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_15191_17720 |
 | aporee_21974_25526 | 3050 Humlebæk, Danmark - floor | radio aporee contributor | Public Domain Mark 1.0 | https://archive.org/details/aporee_21974_25526 |
+| aporee_26358_30448 | Madrid, CaixaForum - lights over ticket office | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_26358_30448 |
+| aporee_31108_35772 | Poznan, Grand Theater - vending machine | maciej janasik | Public Domain Mark 1.0 | https://archive.org/details/aporee_31108_35772 |
+| aporee_34600_39771 | Quiet atmosphere of an old House, 6 avenue Galliéni, 09200 Saint-Girons, France - Quiet atmosphere in a bathroom in an old house | radio aporee contributor | Public Domain Mark 1.0 | https://archive.org/details/aporee_34600_39771 |
+| aporee_40629_46396 | Utena, Lithuania, underwater at sinking pipe | alas23/sala | Public Domain Mark 1.0 | https://archive.org/details/aporee_40629_46396 |
 | aporee_55704_63669 | 14 Rue Roger Verlomme, 75003 Paris, France - AMB_PARIS_EVENING_RUE ROGER VERLOMME_MS SCHOEPS MATRICED | henry.yohann | Public Domain Mark 1.0 | https://archive.org/details/aporee_55704_63669 |
+| aporee_60813_69891 | Vyžuonos, Lithuania, pond underwater | alas23/sala | Public Domain Mark 1.0 | https://archive.org/details/aporee_60813_69891 |
+| aporee_62825_72278 | Missionskyrkan, Strömsbruk, Sverige - Oh the silence | jmleblonde | Public Domain Mark 1.0 | https://archive.org/details/aporee_62825_72278 |
+| aporee_66563_76969 | Korsgatan 4, 621 57 Visby, Sverige - Visby harbour - open window during snow storm | nielsen.jesp | Public Domain Mark 1.0 | https://archive.org/details/aporee_66563_76969 |
 
 <!-- sound:end -->
