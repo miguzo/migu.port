@@ -133,11 +133,14 @@ void main() {
   color = vec4(c * a, a);
 }`;
 
-/** The strip rolls back over itself, with a white light behind it. */
+/** The strip rolls back over itself, and a large lit room is behind it. */
 export const FLAP = `${HEAD}
 uniform float uLift;    // how far the fold has travelled, in picture pixels
 uniform float uCurl;    // radius of the roll
 uniform float uFlutter;
+uniform sampler2D uSlit;
+uniform float uSlitOn;
+uniform vec4 uSlitBox;
 const vec2 N = vec2(0.98545, -0.17000);
 const float EDGE = -53.0;
 const vec3 COLD = vec3(0.90, 0.965, 1.0);
@@ -166,7 +169,16 @@ void main() {
   if (d > 0.0) {
     float under = 0.76 + 0.24 * smoothstep(0.0, r * 2.6, d);
     under *= mix(1.0, 0.86, smoothstep(1100.0, 1360.0, p.y));
-    o = over(vec4(COLD * under, 1.0) * here, o);
+    vec3 behind = COLD * under;
+    if (uSlitOn > 0.0) {
+      vec3 room = texture(uSlit, (p - uSlitBox.xy) / uSlitBox.zw).rgb;
+      // Only the shadow of the roll, close to it. The rest is the room's own.
+      behind = room * mix(0.80, 1.0, smoothstep(0.0, r * 2.2, d));
+      // The paper has a thickness, and the light catches its edge.
+      float lip = smoothstep(0.62, 0.95, here) * (1.0 - smoothstep(0.95, 1.0, paper(p + vec2(2.6, 1.2))));
+      behind = mix(behind, vec3(0.93, 0.92, 0.88), 0.55 * lip);
+    }
+    o = over(vec4(behind, 1.0) * here, o);
   }
 
   // Shadow of the roll on the paper that has not moved yet.

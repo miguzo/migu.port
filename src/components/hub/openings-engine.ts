@@ -1,6 +1,8 @@
 import type { SpaceId } from "@/components/spaces/types";
 import { FLAP, GLASS, PICTURE_H, PICTURE_W, POOL, POOL_FAR_LEG } from "./geometry";
 import * as shaders from "./openings-shaders";
+import { TEAR } from "@/components/spaces/cafeteria/hole";
+import { SLIT } from "@/components/spaces/cafeteria/plan";
 
 /**
  * The picture is served at most 1920 wide, so more pixels would show nothing.
@@ -16,6 +18,9 @@ const IDLE_FRAME_MS = 1000 / 30;
 /** How far the fold travels, in picture pixels, when the strip is fully open. */
 const FLAP_TRAVEL = 78;
 const PEEL_MS = 460;
+
+/** The room behind the torn wall, as much of it as the strip can uncover. */
+const SLIT_SRC = "/next/image/spaces/cafeteria/slit.webp";
 
 const DROPS = 12;
 const GLINTS = 4;
@@ -161,6 +166,8 @@ export function createOpenings(
   let programs: Partial<Record<SpaceId, Program>> = {};
   let pictureTexture: WebGLTexture | null = null;
   let maskTexture: WebGLTexture | null = null;
+  let slitTexture: WebGLTexture | null = null;
+  let slit: HTMLImageElement | null = null;
   let quad: WebGLBuffer | null = null;
   let uploaded = "";
   let textureWidth = 0;
@@ -185,6 +192,16 @@ export function createOpenings(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     return t;
+  };
+
+  /** Until it is there, or without it, there is only light. */
+  const uploadSlit = () => {
+    if (!slit?.naturalWidth || gl.isContextLost()) return;
+    gl.activeTexture(gl.TEXTURE2);
+    slitTexture ??= texture(gl.LINEAR_MIPMAP_LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, slitTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, slit);
+    gl.generateMipmap(gl.TEXTURE_2D);
   };
 
   const setup = () => {
@@ -225,6 +242,8 @@ export function createOpenings(
     }
     gl.activeTexture(gl.TEXTURE0);
     pictureTexture = texture(gl.LINEAR_MIPMAP_LINEAR);
+    slitTexture = null;
+    uploadSlit();
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
   };
@@ -474,6 +493,9 @@ export function createOpenings(
         const travel = lift * FLAP_TRAVEL;
         gl.uniform1f(it.at("uLift"), travel);
         gl.uniform1f(it.at("uCurl"), 2.2 + 8 * Math.min(1, travel / 46));
+        gl.uniform1i(it.at("uSlit"), 2);
+        gl.uniform1f(it.at("uSlitOn"), slitTexture ? 1 : 0);
+        gl.uniform4f(it.at("uSlitBox"), TEAR.x - SLIT.w / 2, TEAR.y - SLIT.h / 2, SLIT.w, SLIT.h);
         gl.uniform1f(it.at("uFlutter"), open || peeling || reduced ? 0 : 1);
         paint();
       }
@@ -550,6 +572,16 @@ export function createOpenings(
   layout();
   schedule();
 
+  if (enabled.has("cafeteria")) {
+    const image = new Image();
+    image.src = SLIT_SRC;
+    image.decode().then(() => {
+      if (destroyed) return;
+      slit = image;
+      uploadSlit();
+    }, () => { /* only light, then */ });
+  }
+
   return {
     hover: (id, on) => {
       over[id] = on;
@@ -605,6 +637,7 @@ export function createOpenings(
       }
       gl.deleteTexture(pictureTexture);
       gl.deleteTexture(maskTexture);
+      gl.deleteTexture(slitTexture);
       gl.deleteBuffer(quad);
     },
   };
