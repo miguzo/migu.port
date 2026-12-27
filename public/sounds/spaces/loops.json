@@ -2,14 +2,10 @@
   "how": "source.loop = true; source.loopStart = 0.5; source.loopEnd = 0.5 + period; source.start(when, 0.5). Seamless, no crossfade needed.",
   "loopStart": 0.5,
   "period": {
-    "cafeteria/ballast.mp3": 21,
-    "cafeteria/fridge.mp3": 30,
-    "cafeteria/snow.mp3": 42,
+    "floor-snow/outside.mp3": 45,
     "floor/night.mp3": 51,
     "glass/close.mp3": 30,
     "glass/finger-loop.mp3": 3,
-    "under/chord-1.mp3": 24,
-    "under/chord-2.mp3": 24,
     "under/chord-3.mp3": 24,
     "under/water.mp3": 42
   }
