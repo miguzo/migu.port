@@ -21,11 +21,11 @@ export const STEP = `#version 300 es
 precision highp float;
 uniform sampler2D uFog,uMarks,uNoise;
 uniform vec2 uPane; uniform float uDry,uDt,uFirst;
-uniform vec4 uBlow[2]; uniform vec2 uRate; uniform vec4 uWarmAt; uniform float uWarmRate;
+uniform vec4 uBlow[2]; uniform vec2 uRate,uGentle; uniform vec4 uWarmAt; uniform float uWarmRate;
 in vec2 v; layout(location=0) out vec4 oFog; layout(location=1) out vec4 oMarks;
 ${WIPED}
 // Distance to the mouth, made uneven. 1 is the rim of the breath.
-float reach(vec2 p,vec4 b,vec4 n){ return length((p-b.xy)/max(b.zw,vec2(1.)))+(n.r-.5)*.62+(n.g-.5)*.30+(n.b-.5)*.10; }
+float reach(vec2 p,vec4 b,vec4 n){ return length((p-b.xy)/max(b.zw,vec2(1.)))+(n.r-.5)*.36+(n.g-.5)*.22+(n.b-.5)*.12; }
 void main(){
   vec2 p=v*uPane; vec4 f=texture(uFog,v),m=texture(uMarks,v);
   vec4 n=texture(uNoise,p/310.),n2=texture(uNoise,p.yx/470.+.37);
@@ -42,6 +42,7 @@ void main(){
     float cap=(1.-smoothstep(.42,1.04,e))*(.86+.2*n.b);
     dep[i]=max(0.,min(f[i]+uRate[i]*uDt,cap)-f[i]);
   }
+  dep*=1.-uGentle*vec2(wiped(m.r),wipedByHer(m.b));
   f.rg+=dep;
   // Fog coming back over a mark closes it, and leaves its ghost.
   m.ga=max(m.ga,vec2(wiped(m.r),wipedByHer(m.b)));
@@ -117,7 +118,7 @@ vec3 her(vec2 q,float veil){
   if(veil>.985) return far*.62;
   vec3 c=texture(uOpen,uv).rgb;
   // The lid comes down over the eye, it does not fade in.
-  if(uLids>0.){ float line=.435+.105*uLids; c=mix(c,texture(uShut,uv).rgb,smoothstep(line+.018,line-.018,uv.y)*step(.001,uLids)); }
+  if(uLids>0.){ float line=${((577 - FACE.y) / FACE.h).toFixed(4)}+${(38 / FACE.h).toFixed(4)}*uLids; c=mix(c,texture(uShut,uv).rgb,smoothstep(line+.016,line-.016,uv.y)*step(.001,uLids)); }
   return mix(c*.60,far*.62,veil);
 }
 
@@ -133,6 +134,9 @@ float lens(vec2 slope,vec2 q){
   vec2 t=normalize(uFace.xy-q+vec2(.01,-uFace.z*30.));
   return smoothstep(.15,.95,-dot(slope,t));
 }
+
+// The small tiles repeat. Two of them, turned, do not.
+float wide(vec2 p){ return texture(uNoise,p/811.).r*.6+texture(uNoise,vec2(p.x*.8+p.y*.6,p.y*.8-p.x*.6)/523.+.21).g*.4; }
 
 vec3 pane(vec2 q,float sd){
   vec2 p=q-uPane.xy,uv=p/uPane.zw;
@@ -155,7 +159,9 @@ vec3 pane(vec2 q,float sd){
   // ---- her side: softer, further, never as clear as ours
   vec2 bend=-slope*(9.+16.*drop);
   float cl=max(wiped(m.r+(n2.b-.5)*.05),drop);
-  float fog=f.r*(1.-cl)*(1.-.42*m.g);
+  // The room is cold: this glass is never quite dry, except where it was wiped.
+  float haze=.055+.10*smoothstep(.2,.8,wide(p));
+  float fog=max(f.r,haze)*(1.-cl)*(1.-.42*m.g);
   float milk=smoothstep(.03,.80,fog+(n2.b-.5)*.10*smoothstep(0.,.2,fog));
   vec2 hu=(p+bend+uShift)/uPane.zw,s=(1.6+3.*milk)/uPane.zw;
   float hf=0.,hm=0.,hg=0.;
@@ -165,7 +171,9 @@ vec3 pane(vec2 q,float sd){
   hf*=.25; hm=wipedByHer(hm*.25); hg*=.25;
   float hers=smoothstep(.03,.85,hf*(1.-.24*hg))*(1.-.94*hm);
   vec3 c=her(q+bend*2.2+uShift*1.7,clamp(.16+hers*.84+milk*.9,0.,1.));
-  vec3 herFog=vec3(.0125,.0225,.034)+vec3(.050,.088,.125)*g;
+  // Her drops are on the far side of the pane: seen, but never sharp.
+  float grain=(texture(uDroplets,hu*uPane.zw/300.,1.6).b-.42)*.55+(n.g-.5)*.30+(n2.r-.5)*.22;
+  vec3 herFog=(vec3(.0165,.0232,.029)+vec3(.066,.088,.106)*g)*(1.+grain);
   c=mix(c,herFog+c*.35,hers*.86);
   if(uTip.z>0.){
     vec2 t=p+bend+uShift-uTip.xy; float a=exp(-dot(t,t)/150.),b=exp(-dot(t-vec2(0.,17.),t-vec2(0.,17.))/620.);
@@ -192,7 +200,7 @@ vec3 pane(vec2 q,float sd){
 
   // ---- the glass itself: a little dust, a slow reflection, its thickness
   float slant=(p.x*.8+p.y*.55)/uPane.w;
-  c+=vec3(.0042,.0048,.0056)*(smoothstep(.0,.35,slant)*smoothstep(.72,.42,slant)+.35)*(.5+n.r);
+  c+=vec3(.0042,.0048,.0056)*(smoothstep(.0,.35,slant)*smoothstep(.72,.42,slant)+.35)*(.55+.9*wide(p+900.));
   c+=vec3(.010,.011,.012)*g*smoothstep(.93,1.,n2.a)*(1.-milk);
   if(uMine.z>0.){ vec2 t=p-uMine.xy; float d=length(t*vec2(1.12,1.)); c+=vec3(.055,.052,.050)*uMine.z*smoothstep(8.6,5.,d)+vec3(.014)*uMine.z*exp(-d*d/420.); }
   float dep=-sd;
@@ -208,6 +216,8 @@ vec3 leather(vec2 q,float sd){
   const float K=1./236.;
   vec2 uv=q*K; float d=1.2*K;
   vec4 t=texture(uLeather,uv);
+  // Wear is larger than the tile.
+  t.g=mix(t.g,wide(q*.9+300.),.72);
   vec2 rough=vec2(texture(uLeather,uv+vec2(d,0.)).r-texture(uLeather,uv-vec2(d,0.)).r,texture(uLeather,uv+vec2(0.,d)).r-texture(uLeather,uv-vec2(0.,d)).r);
   vec3 N=vec3(-rough*1.5,1.);
 

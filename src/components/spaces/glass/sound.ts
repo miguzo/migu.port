@@ -21,6 +21,8 @@ export class GlassSound {
   private pane: BiquadFilterNode;
   private fingers: { mine?: Finger; hers?: Finger } = {};
   private breath: GainNode | null = null;
+  /** False once the finger has left, even if the sound was still loading. */
+  private breathing = false;
   private over = false;
   private turn = { out: 0, end: 0 };
   private lastDrop = -Infinity;
@@ -118,12 +120,22 @@ export class GlassSound {
 
   /** The visitor breathes out. */
   breathe() {
+    this.breathing = true;
     void this.play(`breath-out-${1 + (this.turn.out++ % 2)}`, 0.8, { rate: 0.94 + Math.random() * 0.1 })
-      .then((g) => { this.breath = g; });
+      .then((g) => {
+        this.breath = g;
+        if (!this.breathing) this.hush();
+      });
+  }
+
+  /** She breathes out, on the other side. */
+  exhale() {
+    void this.play(`breath-out-${1 + (this.turn.out++ % 2)}`, 0.6, { hers: true, rate: 0.9 });
   }
 
   /** The finger left before the breath was over. */
   hush() {
+    this.breathing = false;
     const t = this.audio.ctx.currentTime;
     this.breath?.gain.setTargetAtTime(0, t + SOFT_S, 0.12);
     this.breath = null;

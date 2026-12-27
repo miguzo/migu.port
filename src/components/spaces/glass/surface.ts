@@ -17,7 +17,11 @@ export type Layout = {
 };
 
 /** One moment of breath on one side: an ellipse, and how fast it fogs. */
-export type Blow = { side: Side; x: number; y: number; rx: number; ry: number; rate: number };
+export type Blow = {
+  side: Side; x: number; y: number; rx: number; ry: number; rate: number;
+  /** Fogs around what is written and leaves it open. */
+  gentle?: boolean;
+};
 
 /** A drop on its way down, drawn at full sharpness. */
 export type Drop = { x: number; y: number; r: number; tail: number };
@@ -47,7 +51,8 @@ export type Look = {
 
 /** What can happen to the glass. WebGL and canvas 2D both do all of it. */
 export interface Surface {
-  resize(layout: Layout, dpr: number): void;
+  /** `texels`: how fine the fog may be. Only the picture on top is always sharp. */
+  resize(layout: Layout, dpr: number, texels?: number): void;
   /** Lasts until the next step. */
   blow(b: Blow): void;
   /** Her warm hand and breath dry the visitor's side, inside this ellipse. */
@@ -72,7 +77,8 @@ export function arrange(w: number, h: number): Layout {
   const side = w > h ? Math.max(edge, w * 0.095) : edge;
   const top = h > w ? Math.max(edge, h * 0.066) : edge;
   const pane = { x: side, y: top, w: Math.max(40, w - 2 * side), h: Math.max(40, h - 2 * top) };
-  const tall = Math.min(pane.h * 0.9, pane.w * 1.95);
+  // On a tall window she stands further back, or her hair would not be seen.
+  const tall = Math.min(pane.h * 0.86, pane.w * 1.55);
   return {
     w, h, pane,
     radius: clamp(min * 0.05, 18, 38),

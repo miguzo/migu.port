@@ -22,13 +22,13 @@ export type Pictures = {
 };
 
 /** The part of carsnew.png the face pictures show, in its own pixels. */
-export const FACE = { x: 1181, y: 420, w: 240, h: 360 };
+export const FACE = { x: 1101, y: 385, w: 400, h: 410 };
 /** The middle of her face and its height, in the same pixels. */
 export const FACE_CENTRE = { x: 1301, y: 590 };
 export const FACE_HEIGHT = 300;
 
-const OUT_W = 200;
-const OUT_H = 300;
+const OUT_W = 400;
+const OUT_H = 410;
 const PICTURE_W = 2127;
 const PICTURE_H = 1619;
 
@@ -88,6 +88,48 @@ function blur(src: Plane, w: number, h: number, sigma: number, wrap = false): Pl
 }
 
 /**
+ * What the hub picture leaves in the dark around her: long hair parted in the
+ * middle, a neck, the start of the shoulders. Hardly there, but without it her
+ * face is an egg on black, a mask. With it she is somebody.
+ */
+function paintHair(w: number, h: number, u: number): Plane {
+  const roll = dice(41);
+  const strand = blur(Float32Array.from({ length: 512 }, () => roll()), 512, 1, 1.1, true);
+  const lock = blur(Float32Array.from({ length: 512 }, () => roll()), 512, 1, 6, true);
+  const pick = (p: Plane, v: number) => {
+    const i = Math.floor(v);
+    return p[i & 511] + (p[(i + 1) & 511] - p[i & 511]) * (v - i);
+  };
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const Y = y / u + FACE.y;
+    const down = clamp((Y - 418) / 330, 0, 1.2);
+    // The outline of the head, then of the hair on the shoulders.
+    const wide = Y < 418 ? 0 : 112 * Math.min(1, down * 2.6) ** 0.5 + 26 * step(0.45, 1.1, down);
+    for (let x = 0; x < w; x++) {
+      const X = x / u + FACE.x;
+      const s = X - 1298 - 3 * Math.sin(Y / 60);
+      const a = Math.abs(s) / Math.max(wide, 1);
+      let v = 0;
+      if (a < 1.12) {
+        // Strands follow the outline, so one number across them is enough.
+        const id = a * 58 + (s < 0 ? 240 : 0) + 1.6 * Math.sin(Y / 47 + a * 3);
+        const crown = Math.exp(-(((Y - 505 + 60 * a * a) / 46) ** 2));
+        const shine = 0.0016 + 0.0052 * crown + 0.0016 * step(620, 780, Y);
+        const light = s < 0 ? 1.15 : 0.62;
+        v = shine * light * (0.35 + 1.7 * (pick(strand, id * 4) - 0.32) + 1.5 * (pick(lock, id * 4) - 0.4));
+        v = Math.max(0, v) * step(1.12, 0.8, a);
+      }
+      // A neck in the shadow of the chin, between the two falls of hair.
+      const neck = step(56, 34, Math.abs(X - 1303) - 10 * step(770, 800, Y)) * step(728, 756, Y);
+      v += (0.0105 * (1 - 0.25 * (X - 1303) / 40) * step(740, 800, Y) + 0.0035 - v) * neck;
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+/**
  * Her face from the hub picture: the reflection across it, the marks around
  * the mouth and the back of the chair are painted over, then all of it goes a
  * little out of focus. She is calm.
@@ -103,31 +145,39 @@ export function paintFace(rgba: Uint8ClampedArray, w: number, h: number) {
     light[i] = toLinear(rgba[i * 4 + 1] / 255) * 0.6 + toLinear(rgba[i * 4 + 2] / 255) * 0.4;
   }
 
+  /** Well inside the face, away from the hair along its edges. */
+  const core = (X: number, Y: number) => step(1, 0.74, Math.hypot((X - 1303) / 72, (Y - 622) / 96));
+
   const cheek = 0.031;
   const base = new Float32Array(n);
   const lips = new Float32Array(n);
+  const hair = paintHair(w, h, u);
   for (let y = 0; y < h; y++) {
     const Y = y / u + FACE.y;
     for (let x = 0; x < w; x++) {
       const X = x / u + FACE.x;
       const i = y * w + x;
       // The painted half: a jaw, lit from the left like the rest of the face.
-      const half = 66 * Math.max(0, 1 - Math.max(0, (Y - 610) / 143) ** 2.7) ** 0.46;
+      const half = 66 * Math.max(0, 1 - Math.max(0, (Y - 604) / 146) ** 2.5) ** 0.5;
       const side = (X - 1301) / Math.max(half, 1);
       let skin = (half < 3 ? 0 : cheek) * step(1.02, 0.62, Math.abs(side)) * (0.92 - 0.2 * side);
       skin *= 1 - 0.45 * step(700, 752, Y);
       skin *= 1 - 0.3 * Math.exp(-(((X - 1303) / 17) ** 2) - ((Y - 716.5) / 3.4) ** 2);
       skin *= 1 - 0.22 * Math.exp(-(((X - 1303) / 5) ** 2) - ((Y - 690) / 7) ** 2);
-      const bow = 703 - 1.1 * Math.cos((X - 1303) / 6) - ((X - 1303) / 22) ** 2 * 0.6;
-      const mouth = step(24, 14, Math.abs(X - 1303)) * Math.exp(-(((Y - bow) / 5.6) ** 2));
+      const bow = 703 - 1.1 * Math.cos((X - 1303) / 6) - ((X - 1303) / 22) ** 2 * 2.1;
+      const mouth = step(27, 15, Math.abs(X - 1303)) * Math.exp(-(((Y - bow) / 5.8) ** 2));
       skin *= 1 - 0.36 * mouth;
       skin *= 1 - 0.5 * step(23, 15, Math.abs(X - 1303)) * Math.exp(-(((Y - bow) / 1.3) ** 2));
       lips[i] = mouth;
 
       // The real half fades into it below the cheekbones.
       const low = step(640, 682, Y + Math.abs(X - 1303) * 0.25);
-      const real = light[i] * step(1.1, 0.9, Math.hypot((X - 1301) / 76, Math.min(0, Y - 600) / 168)) * step(0.003, 0.011, light[i]);
-      base[i] = real * (1 - low) + skin * low;
+      const inside = step(1.1, 0.9, Math.hypot((X - 1301) / 76, Math.min(0, Y - 600) / 168));
+      // Shadows come up: blurred, a deep eye or nostril is a hole.
+      const deep = Math.min(light[i], 0.026);
+      const lifted = light[i] + (0.026 * (deep / 0.026) ** 0.5 - deep) * core(X, Y);
+      const real = lifted * inside * step(0.003, 0.011, lifted);
+      base[i] = Math.max(hair[i], real * (1 - low) + skin * low);
     }
   }
   // The seam reflected in the glass crosses under the eyes. Take it away.
@@ -159,7 +209,7 @@ export function paintFace(rgba: Uint8ClampedArray, w: number, h: number) {
     }
   }
 
-  const near = Math.round(1.9 * u);
+  const near = 1.5 * u;
   const colour = (plane: Plane, sigma: number, gain: number) => {
     const l = blur(plane, w, h, sigma);
     const m = blur(lips, w, h, sigma);
@@ -167,9 +217,9 @@ export function paintFace(rgba: Uint8ClampedArray, w: number, h: number) {
     for (let i = 0; i < n; i++) {
       const X = ((i % w) + 0.5) / u + FACE.x;
       const Y = (Math.floor(i / w) + 0.5) / u + FACE.y;
-      const edge = step(0, 26, Math.min(X - FACE.x, FACE.x + FACE.w - X, Y - FACE.y, FACE.y + FACE.h - Y));
+      const edge = step(0, 60, Math.min(X - FACE.x, FACE.x + FACE.w - X, Y - FACE.y, FACE.y + FACE.h - Y));
       const v = l[i] * gain * edge;
-      out[i * 4] = toSrgb(v * (0.8 + 0.2 * m[i]));
+      out[i * 4] = toSrgb(v * (0.85 + 0.22 * m[i]));
       out[i * 4 + 1] = toSrgb(v * (1 - 0.1 * m[i]));
       out[i * 4 + 2] = toSrgb(v * 1.12);
       out[i * 4 + 3] = 255;

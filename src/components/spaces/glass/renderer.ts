@@ -175,7 +175,7 @@ export class GlassRenderer implements Surface {
     [s.both, s.fogOnly, s.marksOnly].forEach((f) => gl.deleteFramebuffer(f));
   }
 
-  resize(layout: Layout, dpr: number) {
+  resize(layout: Layout, dpr: number, texels = MAX_TEXELS) {
     const { gl } = this;
     this.layout = layout;
     this.dpr = dpr;
@@ -185,7 +185,7 @@ export class GlassRenderer implements Surface {
       this.canvas.width = cw;
       this.canvas.height = ch;
     }
-    const k = Math.min(dpr, Math.sqrt(MAX_TEXELS / (layout.pane.w * layout.pane.h)));
+    const k = Math.min(dpr, Math.sqrt(texels / (layout.pane.w * layout.pane.h)));
     const w = Math.round(layout.pane.w * k);
     const h = Math.round(layout.pane.h * k);
     if (this.states.length && Math.abs(w - this.size.w) < 2 && Math.abs(h - this.size.h) < 2) return;
@@ -261,6 +261,7 @@ export class GlassRenderer implements Surface {
       const e = [mine, hers].flatMap((b) => (b ? [b.x, b.y, b.rx, b.ry] : [0, 0, 1, 1]));
       gl.uniform4fv(p.at("uBlow"), e);
       gl.uniform2f(p.at("uRate"), mine?.rate ?? 0, hers?.rate ?? 0);
+      gl.uniform2f(p.at("uGentle"), mine?.gentle ? 1 : 0, hers?.gentle ? 1 : 0);
       const w = this.warmth;
       gl.uniform4f(p.at("uWarmAt"), w?.x ?? 0, w?.y ?? 0, w?.rx ?? 1, w?.ry ?? 1);
       gl.uniform1f(p.at("uWarmRate"), w?.rate ?? 0);

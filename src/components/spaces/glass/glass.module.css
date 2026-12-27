@@ -1,0 +1,51 @@
+.glass {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  /* The hub's own picture shows until the canvas has the same one ready. */
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+.glass[data-ready] {
+  opacity: 1;
+}
+/* No picture to continue from: it comes out of the dark. */
+.glass[data-direct] {
+  transition-duration: 0.9s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass {
+    transition-duration: 0.5s;
+  }
+}
+
+.stage,
+.stage > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* All of the leather. The glass lies on top of it. */
+.leather {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+/* The visitor's own fingertip is drawn on the glass, so no arrow. */
+.pane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  cursor: none;
+  touch-action: none;
+}
