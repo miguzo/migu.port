@@ -1,5 +1,5 @@
-/** What &v= asks for: versions of a place, to compare. */
-export const version = () => new URLSearchParams(window.location.search).get("v") ?? "";
+/** What &v= asks for: versions of a place, to compare. Without it, the one with the house. */
+export const version = () => new URLSearchParams(window.location.search).get("v") ?? "room";
 
 /**
  * The version in which the places are one ground: the hub on the floor of a

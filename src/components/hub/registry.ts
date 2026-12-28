@@ -10,7 +10,7 @@ type SpaceModule = { default: ComponentType<SpaceProps> };
  * its address is ignored.
  */
 const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
-  // Three versions, to compare: /hub?v=room and /hub?v=flat, then the brass edge.
+  // Three versions, to compare: the room (the one visitors get), /hub?v=flat, and /hub?v=edge, the brass edge.
   floor: () => {
     if (version() === "room") return import("@/components/spaces/Room");
     if (version() === "flat") return import("@/components/spaces/Floor");
