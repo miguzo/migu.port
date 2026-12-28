@@ -15,6 +15,7 @@ import { ENABLED_SPACES, warmSpace } from "@/components/hub/registry";
 import { SpaceHost } from "@/components/hub/SpaceHost";
 import { useHubAudio } from "@/components/hub/useHubAudio";
 import { useThumb } from "@/components/hub/useThumb";
+import { Grain } from "@/components/hub/Grain";
 import { useSpaces, type HeldPointer } from "@/components/hub/useSpaces";
 import styles from "@/components/hub/hub.module.css";
 
@@ -431,6 +432,8 @@ export default function HomeMenu() {
           zIndex: 10000,
         }}
       />
+
+      <Grain />
 
       {/* Opened by its address: no glimpse of the room before the space. */}
       {spaces.arriving && (

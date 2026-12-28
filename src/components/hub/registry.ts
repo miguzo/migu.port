@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { version } from "./version";
 import { SPACE_IDS, type SpaceId, type SpaceProps } from "@/components/spaces/types";
 
 type SpaceModule = { default: ComponentType<SpaceProps> };
@@ -9,22 +10,20 @@ type SpaceModule = { default: ComponentType<SpaceProps> };
  * its address is ignored.
  */
 const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
-  // The first version is kept, to compare: only its address opens it.
-  floor: () =>
-    version() === "flat"
-      ? import("@/components/spaces/Floor")
-      : import("@/components/spaces/FloorSnow"),
+  // Three versions, to compare: /hub?v=room and /hub?v=flat, then the brass edge.
+  floor: () => {
+    if (version() === "room") return import("@/components/spaces/Room");
+    if (version() === "flat") return import("@/components/spaces/Floor");
+    return import("@/components/spaces/FloorSnow");
+  },
   under: () => import("@/components/spaces/Under"),
-  cafeteria: () => import("@/components/spaces/Cafeteria"),
+  cafeteria: () => (version() === "room" ? import("@/components/spaces/CafeteriaOnFoot") : import("@/components/spaces/Cafeteria")),
   glass: () => import("@/components/spaces/Glass"),
 };
 
 export const ENABLED_SPACES: ReadonlySet<SpaceId> = new Set(
   SPACE_IDS.filter((id) => LOADERS[id])
 );
-
-/** What &v= asks for. */
-const version = () => new URLSearchParams(window.location.search).get("v") ?? "";
 
 /** Never wait longer than this for a space's code. */
 const LOAD_TIMEOUT_MS = 15000;

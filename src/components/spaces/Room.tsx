@@ -8,6 +8,8 @@ import { LOST, type Spot } from "./room/pages";
 import { RoomSound } from "./room/sound";
 import { pageAt } from "./pages/deck";
 import { LostPages } from "./pages/lost-page";
+import { Closer, Ears, nearPage } from "./closer";
+import { atBottom, Guide, sideOf, type Sign, type Way } from "./guide";
 import styles from "./room/room.module.css";
 
 /**
@@ -27,37 +29,30 @@ const LOAD_LIMIT_MS = 20000;
 const CUT_MS = [70, 330, 90] as const;
 
 type Goal = View | Spot | "hub" | "back" | "cafeteria";
-/** What a hand finds in each picture, 0 to 1 of the frame, the nearest first. */
+/** What else than the way on a hand finds in each picture, 0 to 1 of the frame. */
 const WAYS: Record<View, { to: Goal; x0: number; x1: number; y0: number; y1: number }[]> = {
-  kneel: [
-    { to: "window", x0: 0.455, x1: 0.74, y0: 0.05, y1: 0.3 },
-    { to: "field", x0: 0.115, x1: 0.24, y0: 0, y1: 0.53 },
-  ],
-  // Under the sill.
-  window: [{ to: "back", x0: 0, x1: 1, y0: 0.835, y1: 1 }],
-  field: [
-    { to: "cafeteria", x0: 0.2, x1: 0.96, y0: 0.42, y1: 0.67 },
-    { to: "yard", x0: 0, x1: 1, y0: 0.86, y1: 1 },
-  ],
-  yard: [
-    { to: "pane", x0: 0.23, x1: 0.47, y0: 0.58, y1: 0.75 },
-    { to: "kneel", x0: 0.565, x1: 0.66, y0: 0.56, y1: 0.82 },
-    { to: "field", x0: 0, x1: 1, y0: 0.88, y1: 1 },
-  ],
-  pane: [{ to: "back", x0: 0, x1: 1, y0: 0.87, y1: 1 }],
+  kneel: [{ to: "field", x0: 0.115, x1: 0.3, y0: 0, y1: 0.53 }],
+  window: [],
+  field: [],
+  yard: [{ to: "pane", x0: 0.23, x1: 0.47, y0: 0.58, y1: 0.75 }],
+  pane: [],
 };
 /** One place back, for somebody who came by the address. */
 const BEFORE: Record<View, View> = { kneel: "kneel", window: "kneel", field: "kneel", yard: "field", pane: "yard" };
+/** Where the middle goes. Always on, it is the whole way to the building. */
+const AHEAD: Record<View, Goal | null> = { kneel: "window", window: "field", field: "cafeteria", yard: "kneel", pane: null };
+/** Turned round, one has the other in front of one. */
+const ROUND_TO: Partial<Record<View, View>> = { field: "yard", yard: "field" };
 /** The pictures of each place, and the places one can go to from it. */
 const SLOTS: Record<View, Slot[]> = {
   kneel: ["night", "lamp", "body", "mask"],
   window: ["night", "lamp", "body", "mask"],
   field: ["night", "lamp", "mask"],
-  yard: ["night", "lamp"],
+  yard: ["night", "lamp", "mask"],
   pane: ["night", "lamp", "body"],
 };
 const NEXT: Record<View, View[]> = {
-  kneel: ["window", "field"], window: ["kneel"], field: ["kneel", "yard"], yard: ["kneel", "pane", "field"], pane: ["yard"],
+  kneel: ["window", "field"], window: ["kneel", "field"], field: ["kneel", "yard"], yard: ["kneel", "pane", "field"], pane: ["yard"],
 };
 /** A lost page under the hand. */
 const lies = (view: View, u: number, v: number, more: number) =>
@@ -80,7 +75,7 @@ const HER_X = 0.77;
 const SHE = { after: 5, comes: 9, stays: 40, goes: 8 };
 
 /** On a phone: when one looks round at the door, for how long, and how far. Seconds. */
-const ROUND = { after: 7, stays: 5, to: 0.85 };
+const ROUND = { after: 4.5, stays: 5, to: 0.85 };
 
 /** How fast the visitor can lean, whole sway per second. */
 const LEAN_SPEED = 1.5;
@@ -170,7 +165,8 @@ export default function Room(props: SpaceProps) {
       fail();
       return;
     }
-    const sound = new RoomSound(audio);
+    const ears = new Ears(audio);
+    const sound = new RoomSound(ears.audio);
 
     // ---------- STATE ----------
     let phase: "load" | "out" | "here" | "in" = "load";
@@ -200,6 +196,9 @@ export default function Room(props: SpaceProps) {
     let look: Look | null = null;
 
     const lost = new LostPages(el, reduced);
+    const closer = new Closer(el, cv, audio, ears, reduced);
+    /** How far clicks on the sides have turned the head. A mouse only leans. 1 is all the way to the left. */
+    let faced = 0;
 
     // ---------- PICTURES ----------
     const limit = setTimeout(() => { if (phase === "load") fail(); }, LOAD_LIMIT_MS);
@@ -246,6 +245,7 @@ export default function Room(props: SpaceProps) {
     const to = (goal: Goal) => {
       if (goal === "hub") { home(); return; }
       if (goal === "back") { back(); return; }
+      closer.drop();
       if (isSpot(goal)) {
         const it = LOST[goal];
         lost.open(it.near, pageAt(`house ${goal}`));
@@ -299,17 +299,59 @@ export default function Room(props: SpaceProps) {
       if (Math.abs(px) < 0.6 && py > -0.5 && py < HUB_RATIO / 2 + 0.04) return "hub";
       return find(0.5 + px / KNEEL.w, (py + KNEEL.up) / KNEEL.h);
     };
+    /** Pixels there are to turn to, on each side. */
+    const spare = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (view !== "kneel") return (stand(vw, vh).w - vw) / 2;
+      const s = seat(vw, vh);
+      return Math.max(0, (KNEEL.w / 2) * s.hub - s.x) * (vw < vh * 0.85 ? 1 : 0.6);
+    };
+    const canTurn = (way: "left" | "right") =>
+      spare() > window.innerWidth * 0.05 && (way === "left" ? eye.tx < 0.93 : eye.tx > -0.93);
+    const guide = new Guide(el);
+    const walk = (way: Way) => {
+      if (way === "back") back();
+      else if (way === "on") {
+        const goal = AHEAD[view];
+        if (goal) to(goal);
+      } else if (canTurn(way)) {
+        turned = true;
+        faced = clamp(eye.tx + (way === "left" ? 0.7 : -0.7), -1, 1);
+        eye.tx = faced;
+      } else {
+        const round = ROUND_TO[view];
+        if (round) to(round);
+      }
+    };
+    const busy = () => phase !== "here" || !!cut || !!crossing || lost.isOpen;
+    /** What a click does here, and what the cursor says of it. */
+    const aim = (x: number, y: number, touch = false): { sign: Sign; goal: Goal | null } => {
+      const goal = under(x, y, touch);
+      if (goal && isSpot(goal)) return { sign: "thing", goal };
+      const side = sideOf(x, window.innerWidth);
+      if (side && (ROUND_TO[view] || canTurn(side))) return { sign: side, goal: null };
+      // The miniature is where one came from.
+      if (goal === "hub") return { sign: "back", goal };
+      if (atBottom(y, window.innerHeight)) return { sign: "back", goal: "back" };
+      const next = goal ?? AHEAD[view] ?? "back";
+      return { sign: next === "back" ? "back" : "on", goal: next };
+    };
+    let mouse: null | { x: number; y: number } = null;
     const onDown = (e: PointerEvent) => {
       if (e.button > 0 || drag) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: eye.tx, ty: eye.ty, moved: 0 };
-      if (e.pointerType !== "mouse") over = under(e.clientX, e.clientY, true);
+      if (e.pointerType !== "mouse") over = busy() ? null : aim(e.clientX, e.clientY, true).goal;
     };
     const onMove = (e: PointerEvent) => {
       const vw = window.innerWidth;
       if (e.pointerType === "mouse") {
-        over = under(e.clientX, e.clientY);
+        mouse = { x: e.clientX, y: e.clientY };
+        over = busy() ? null : aim(e.clientX, e.clientY).goal;
+        const spot = over && isSpot(over) ? over : null;
+        closer.show(spot, () => nearPage(pageAt(`house ${spot}`)), { x: e.clientX, y: e.clientY });
         leanTo = clamp((e.clientX / vw) * 2 - 1, -1, 1);
-        eye.tx = -leanTo * 0.4;
+        eye.tx = clamp(faced - leanTo * (faced ? 0.15 : 0.4), -1, 1);
         eye.ty = -((e.clientY / window.innerHeight) * 2 - 1) * 0.5;
       }
       if (!drag || e.pointerId !== drag.id) return;
@@ -330,11 +372,21 @@ export default function Room(props: SpaceProps) {
       if (!drag || e.pointerId !== drag.id) return;
       const tap = drag.moved < 10 && e.type === "pointerup";
       drag = null;
-      const what = tap ? under(e.clientX, e.clientY, e.pointerType !== "mouse") : null;
-      if (e.pointerType !== "mouse") over = null;
-      if (what) to(what);
+      const touch = e.pointerType !== "mouse";
+      if (touch) over = null;
+      if (!tap || busy()) return;
+      const { sign, goal } = aim(e.clientX, e.clientY, touch);
+      if (sign === "left" || sign === "right") walk(sign);
+      else if (goal) to(goal);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") { back(); return; }
+      const way = ({ ArrowLeft: "left", ArrowRight: "right", ArrowUp: "on", ArrowDown: "back" } as Record<string, Way>)[e.key];
+      if (!way || busy()) return;
+      e.preventDefault();
+      walk(way);
+    };
 
     el.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
@@ -352,6 +404,7 @@ export default function Room(props: SpaceProps) {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       if (phase === "load") return;
+      if (mouse && !busy()) guide.show(aim(mouse.x, mouse.y).sign);
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const t = now - since;
@@ -381,6 +434,7 @@ export default function Room(props: SpaceProps) {
           eye.y = eye.ty = 0;
           eye.x = eye.tx = ahead(vw, vh);
           turned = false;
+          faced = 0;
         }
         if (cut.done && s > hold + open) cut = null;
       }
@@ -399,7 +453,7 @@ export default function Room(props: SpaceProps) {
       eye.y += (eye.ty - eye.y) * follow;
       warm += ((over === "hub" ? 1 : 0) - warm) * (1 - Math.exp(-dt * 7));
       day += ((over === "window" ? 1 : 0) - day) * (1 - Math.exp(-dt * 7));
-      warmFar += ((over === "cafeteria" || over === "pane" ? 1 : 0) - warmFar) * (1 - Math.exp(-dt * 7));
+      warmFar += ((over === "cafeteria" || over === "pane" || (over === "field" && view === "kneel") ? 1 : 0) - warmFar) * (1 - Math.exp(-dt * 7));
 
       // Never before the shadow has been seen, and nothing one does changes it.
       if (view === "window" && !cut) atWindow += dt;
@@ -470,6 +524,8 @@ export default function Room(props: SpaceProps) {
       cancelAnimationFrame(raf);
       sound.stop();
       lost.dispose();
+      closer.dispose();
+      guide.dispose();
       gl.dispose();
       document.removeEventListener("visibilitychange", onVisible);
       cv.removeEventListener("webglcontextlost", onLost);

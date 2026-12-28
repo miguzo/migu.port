@@ -1,0 +1,106 @@
+/** One place at a time: a round picture around the eye, or a flat one under it. On film. */
+import { cover, Film, HEAD, Program, type Exposure } from "../film";
+import { ROUND } from "./plan";
+
+const FRAG = `${HEAD}
+uniform sampler2D uLit,uDark; uniform vec2 uRes,uTurn,uShift; uniform float uFocal,uFlat,uLamps,uEyes,uGlare;
+const vec2 HALF=vec2(${ROUND.yaw.toFixed(5)},${ROUND.pitch.toFixed(5)});
+void main(){
+  vec2 t=(gl_FragCoord.xy-.5*uRes)/uFocal; vec3 c;
+  if(uFlat>0.) c=texture(uLit,.5+t*vec2(1.,-1.)+uShift).rgb;
+  else {
+    float s=sin(uTurn.y),k=cos(uTurn.y); vec3 d=vec3(t.x,s+t.y*k,k-t.y*s);
+    vec2 u=.5+.5*vec2(atan(d.x,d.z)+uTurn.x,atan(d.y,length(d.xz)))/HALF*vec2(1.,-1.);
+    c=texture(uLit,u).rgb*uLamps;
+    // Out of the light one sees nothing. Then what is bright comes first.
+    if(uEyes>0.&&uLamps<1.){ vec3 n=texture(uDark,u).rgb; float l=max(n.r,max(n.g,n.b)); c+=n*pow(uEyes,1.+5.*(1.-smoothstep(0.,.45,l)))*(1.-uLamps); }
+  }
+  vec3 x=c*(1.+2.6*uGlare)+.05*uGlare; c+=(.86*(1.-exp(-x/.86))-c)*uGlare;
+  o=vec4(c,1.);
+}`;
+
+export type Sight = {
+  lit: string;
+  dark?: string;
+  /** CSS pixels for a tangent of 1. For a flat picture: how wide it is. */
+  focal: number;
+  flat: boolean;
+  yaw: number;
+  pitch: number;
+  /** A flat picture moves a little under the eye, in parts of it. */
+  shift: readonly [number, number];
+  lamps: number;
+  eyes: number;
+  glare: number;
+};
+
+export class Walker {
+  private gl: WebGL2RenderingContext;
+  private it: Program;
+  private film: Film;
+  private pictures = new Map<string, WebGLTexture>();
+
+  /** Throws when WebGL 2 is not there. */
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+    if (!gl) throw new Error("No WebGL 2");
+    this.gl = gl;
+    cover(gl);
+    this.it = new Program(gl, FRAG);
+    this.film = new Film(gl);
+    gl.useProgram(this.it.it);
+    gl.uniform1i(this.it.u("uLit"), 0);
+    gl.uniform1i(this.it.u("uDark"), 1);
+  }
+
+  has(name: string) { return this.pictures.has(name); }
+
+  put(name: string, image: HTMLImageElement) {
+    const { gl } = this;
+    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    let from: TexImageSource = image;
+    if (image.naturalWidth > limit) {
+      const small = document.createElement("canvas");
+      small.width = limit;
+      small.height = Math.round((image.naturalHeight * limit) / image.naturalWidth);
+      small.getContext("2d")?.drawImage(image, 0, 0, small.width, small.height);
+      from = small;
+    }
+    const t = this.pictures.get(name) ?? gl.createTexture()!;
+    this.pictures.set(name, t);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, from);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  draw(s: Sight, vw: number, vh: number, exposure: Exposure) {
+    const { gl, it, film } = this;
+    const { dpr } = exposure;
+    film.open(Math.round(vw * dpr), Math.round(vh * dpr));
+    gl.useProgram(it.it);
+    [s.lit, s.dark ?? s.lit].forEach((name, unit) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, this.pictures.get(name) ?? null);
+    });
+    gl.uniform2f(it.u("uRes"), gl.canvas.width, gl.canvas.height);
+    gl.uniform2f(it.u("uTurn"), s.yaw, s.pitch);
+    gl.uniform2f(it.u("uShift"), s.shift[0], s.shift[1]);
+    gl.uniform1f(it.u("uFocal"), s.focal * dpr);
+    gl.uniform1f(it.u("uFlat"), s.flat ? 1 : 0);
+    gl.uniform1f(it.u("uLamps"), s.lamps);
+    gl.uniform1f(it.u("uEyes"), s.dark && this.has(s.dark) ? s.eyes : 0);
+    gl.uniform1f(it.u("uGlare"), s.glare);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    film.develop(exposure);
+  }
+
+  dispose() {
+    this.pictures.forEach((t) => this.gl.deleteTexture(t));
+    this.film.dispose();
+    this.gl.deleteProgram(this.it.it);
+  }
+}

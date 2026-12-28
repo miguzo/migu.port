@@ -175,11 +175,13 @@ The surfaces below are CC0 1.0. No credit is required.
 | Snow | Stains on the window frame | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
 | Snow | Dirt on the glass | [Smear004](https://ambientcg.com/a/Smear004), [SurfaceImperfections016](https://ambientcg.com/a/SurfaceImperfections016) | Lennart Demes, ambientCG |
 
-`public/next/image/spaces/room/` and the sheets `on-carpet`, `on-table`, `on-twig`
-and `on-snow` in `public/next/image/spaces/pages/` are rendered in Blender for this
-site. The miniature is the hub picture itself. The room, the sofa, the carpet, the
-house, the far building, the trees and the wallpaper are made for the site. The
-figure at the window comes from one of Igor's own pictures.
+`public/next/image/spaces/room/`, the dark window of the cafeteria (`0-pane-dark`)
+and the sheets `on-carpet`, `on-table`, `on-field` and `on-snow` in
+`public/next/image/spaces/pages/` are collages of photographs, lit by a light
+rendered in Blender. The miniature is the hub picture itself. The plan of the room,
+the house and the far building are made for the site. The trees, the sky, the front
+of the house, the wallpaper, one curtain and the figure at the window come from
+Igor's own pictures.
 
 Everything else in them is CC0 1.0. No credit is required.
 
@@ -192,6 +194,14 @@ Everything else in them is CC0 1.0. No credit is required.
 | Room | Floor, table | [Old Wood Floor](https://polyhaven.com/a/old_wood_floor) | Guillaume Monsergent |
 | Room | Walls under the paper, ceiling | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
 | Room | Box of the miniature | [Plywood](https://polyhaven.com/a/plywood) | Rob Tuytel |
+| Room | Carpet, table and tray | [Lythwood Room](https://polyhaven.com/a/lythwood_room) | Greg Zaal |
+| Room | Bare plaster | [Creepy Bathroom](https://polyhaven.com/a/creepy_bathroom) | Greg Zaal |
+| Room | Folds of the curtains | [Small Empty Room 3](https://polyhaven.com/a/small_empty_room_3) | Sergej Majboroda |
+| Room | Carpet from near | [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) | Rohit Seervi |
+| Room | Settee | [Settee, c. 1780](https://clevelandart.org/art/1979.6) | Philippe-Joseph Pluvinet, The Cleveland Museum of Art |
+| Room | Chair at the window | [Side Chair, c. 1790-1800](https://clevelandart.org/art/1986.208.1) | The Cleveland Museum of Art |
+| Field, house, windows | Snow and grass on the ground | [Snowy Hillside 02](https://polyhaven.com/a/snowy_hillside_02) | Andreas Mischok |
+| Field, house, windows | Branches near the eye | [Snowy Park 01](https://polyhaven.com/a/snowy_park_01) | Oliksiy Yakovlyev |
 | House | Boards | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) | Rob Tuytel |
 | Field | Snow | [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
 | Field | Old snow | [Snow014](https://ambientcg.com/a/Snow014) | Lennart Demes, ambientCG |

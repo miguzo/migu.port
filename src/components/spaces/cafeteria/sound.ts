@@ -1,9 +1,13 @@
 import type { HubAudio } from "../types";
 
 const DIR = "/sounds/spaces/cafeteria/";
+/** Not every browser has it. The same piece lies there as mp3 too. */
+const AAC = 'audio/mp4; codecs="mp4a.40.2"';
 /** With the light the piece comes back, this long after the touch, and slowly. */
 const BACK_S = 3.75;
 const RISE_TAU = 1.6;
+/** The piece is a quiet file: 5 dB more, and it stays under the room. */
+const LOUD = 1.8;
 
 /**
  * One piece, once, and nothing else in the room. It is streamed: decoded, six
@@ -21,13 +25,22 @@ export class CafeteriaSound {
   constructor(private audio: HubAudio) {
     const { ctx, out } = audio;
     this.gain = ctx.createGain();
-    this.gain.connect(out);
+    const loud = ctx.createGain();
+    loud.gain.value = LOUD;
+    // Only its few highest peaks touch this. Without it they would crack.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -4;
+    limit.knee.value = 2;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.12;
+    this.gain.connect(loud).connect(limit).connect(out);
     this.track.preload = "auto";
-    this.track.src = `${DIR}track.m4a`;
+    this.track.src = `${DIR}${this.track.canPlayType(AAC) ? "track.m4a" : "track.mp3"}`;
     ctx.createMediaElementSource(this.track).connect(this.gain);
     this.track.addEventListener("playing", this.stayAwake);
     this.track.addEventListener("ended", this.letSleep);
-    this.track.addEventListener("error", this.letSleep);
+    this.track.addEventListener("error", this.other);
     ctx.addEventListener("statechange", this.play);
     // Opened by its address, sound may have to wait for a first gesture.
     window.addEventListener("pointerup", this.play);
@@ -75,6 +88,14 @@ export class CafeteriaSound {
     } catch { /* refused, or not known here */ }
   };
 
+  /** It said it could, and could not: the other file, from the beginning. */
+  private other = () => {
+    this.letSleep();
+    if (this.over || !this.track.src.endsWith(".m4a")) return;
+    this.track.src = `${DIR}track.mp3`;
+    this.play();
+  };
+
   private letSleep = () => {
     this.lock?.release().catch(() => {});
     this.lock = null;
@@ -115,6 +136,11 @@ export class CafeteriaSound {
       this.gain.gain.setTargetAtTime(1, ctx.currentTime, RISE_TAU);
       this.play();
     }, BACK_S * 1000);
+  }
+
+  /** Where the piece is, in seconds. Null when it is not heard. */
+  time() {
+    return this.dark || this.track.paused || this.track.ended ? null : this.track.currentTime;
   }
 
   /** 1 while it plays. */

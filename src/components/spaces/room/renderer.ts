@@ -55,7 +55,7 @@ export type Look = {
 const SCENE = `${HEAD}
 uniform sampler2D uHub,uNight,uLamp,uBody,uMask;
 uniform vec2 uRes; uniform vec3 uView;
-uniform float uDpr,uKneel,uReveal,uStep,uBreath,uWarm,uDay,uShe,uTime,uOpen,uFar,uOut;
+uniform float uDpr,uKneel,uReveal,uStep,uBreath,uWarm,uDay,uShe,uTime,uOpen,uFar,uOut; uniform vec2 uHead;
 const vec3 PAGE=vec3(0.00972,0.00972,0.01096);
 float body(vec2 uv,float i){
   vec2 c=vec2(mod(i,3.),floor(i/3.)),q=clamp(uv,vec2(.003),vec2(.997));
@@ -81,18 +81,26 @@ void main(){
     inside=smoothstep(-one*.5,max(one*.5,.014*uReveal),min(e.x,e.y));
     hub=texture(uHub,clamp(hv,0.,1.)).rgb; snow=p*1.7; rate=.45;
   } else { uv=(px-uView.xy)/vec2(uView.z,uView.z*${(WINDOW.h / WINDOW.w).toFixed(5)}); snow=uv*vec2(1.6,1.); rate=1.; }
-  vec2 mask=texture(uMask,uv).rg; float air=max(mask.r,uOpen);
+  // Outside is a collage: blue is how near a thing is, and near things slide a little more.
+  if(uOpen>.5){ vec2 q=uv; uv=q-uHead*texture(uMask,q).b; uv=q-uHead*texture(uMask,uv).b; }
+  vec3 mask=texture(uMask,uv).rgb; float air=max(mask.r,uOpen);
   vec3 night=texture(uNight,uv).rgb;
   float her=clamp(mask.g*1.35,0.,1.)*uShe*(1.-uOpen);
   night=mix(night,vec3(.017,.020,.021)+.02*night,her*.94);
   night*=1.+.22*uDay*mask.r;
-  vec3 c=mix(night,hub,inside);
+  // Kneeling, what is lit up under the hand far away is the door, and the snow light it lets in.
+  if(uKneel>.5) night*=1.+.40*uFar*(1.-smoothstep(.27,.36,uv.x));
   float i=floor(uStep),f=smoothstep(0.,1.,uStep-i);
   vec2 lift=vec2(0.,.0022*uBreath);
   float r=mix(body(uv+lift,i),body(uv+lift,min(i+1.,8.)),f);
-  // The small room has a light of its own. The visitor's dark stops at its edge.
-  // Across the field only the red sign goes on when the lamps are out.
-  c+=texture(uLamp,uv).rgb*mix(r,1.,inside*.9)*uReveal*(1.+.45*uFar)*mix(1.,mask.g,uOut)*(1.-.8*her);
+  // The small room has a light of its own, and the bulb over it. The visitor's
+  // shadow falls into it too: green is the lamp on that picture, blue the rest.
+  hub*=mix(vec3(1.),vec3(1.05,1.,.90)*(3.*mask.b*mix(.62,1.,r)+2.*mask.g*r),uReveal);
+  // Somebody that near also stands between the box and the rest of the room.
+  if(uKneel>.5) night*=mix(mix(.50,1.,r),1.,mask.r);
+  vec3 c=mix(night,hub,inside);
+  // Across the field only the small lamp over the door goes on when the others are out.
+  c+=texture(uLamp,uv).rgb*r*(1.-inside)*uReveal*(1.+.45*uFar*(1.-uKneel))*mix(1.,mask.g,uOut)*(1.-.8*her);
   float open=0.;
   if(uOpen>.5){
     vec2 q=uv*vec2(1.6,1.); q.x+=q.y*.16;
@@ -182,6 +190,10 @@ export class RoomRenderer {
     gl.uniform1f(scene.u("uTime"), look.time);
     gl.uniform1f(scene.u("uOpen"), OPEN[look.view]);
     gl.uniform1f(scene.u("uFar"), look.far);
+    // How far the head is turned, read from where the frame stands in the window.
+    const tall = (look.size * WINDOW.h) / WINDOW.w;
+    const turned = (at: number, size: number, room: number) => (size - room < 1 ? 0 : (at - (room - size) / 2) / ((size - room) / 2));
+    gl.uniform2f(scene.u("uHead"), 0.0065 * turned(look.x, look.size, width), 0.004 * turned(look.y, tall, height));
     gl.uniform1f(scene.u("uOut"), look.out ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
