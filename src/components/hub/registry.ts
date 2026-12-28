@@ -16,7 +16,6 @@ const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
     if (version() === "flat") return import("@/components/spaces/Floor");
     return import("@/components/spaces/FloorSnow");
   },
-  under: () => import("@/components/spaces/Under"),
   cafeteria: () => (version() === "room" ? import("@/components/spaces/CafeteriaOnFoot") : import("@/components/spaces/Cafeteria")),
   glass: () => import("@/components/spaces/Glass"),
 };
@@ -24,6 +23,12 @@ const LOADERS: Partial<Record<SpaceId, () => Promise<SpaceModule>>> = {
 export const ENABLED_SPACES: ReadonlySet<SpaceId> = new Set(
   SPACE_IDS.filter((id) => LOADERS[id])
 );
+
+/** Things that only answer the hand: they move under it, and nothing opens. */
+export const ONLY_MOVES: ReadonlySet<SpaceId> = new Set<SpaceId>(["under"]);
+
+/** Everything in the picture that moves. */
+export const MOVING: ReadonlySet<SpaceId> = new Set([...ENABLED_SPACES, ...ONLY_MOVES]);
 
 /** Never wait longer than this for a space's code. */
 const LOAD_TIMEOUT_MS = 15000;

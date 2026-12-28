@@ -6,7 +6,7 @@ import {
 import type { SpaceId } from "@/components/spaces/types";
 import { boxStyle, OPENINGS, outlineClip, PICTURE_BOX, PICTURE_H, PICTURE_W } from "./geometry";
 import { createOpenings, type OpeningsEngine } from "./openings-engine";
-import { ENABLED_SPACES, warmSpace } from "./registry";
+import { ENABLED_SPACES, MOVING, ONLY_MOVES, warmSpace } from "./registry";
 import { DOOR_SOUNDS } from "./door-sounds";
 import type { HubSound } from "./useHubAudio";
 import type { HeldPointer } from "./useSpaces";
@@ -45,7 +45,7 @@ export function OpeningsCanvas({
 
   useEffect(() => {
     if (!canvas.current || !image.current || ENABLED_SPACES.size === 0) return;
-    const made = createOpenings(canvas.current, image.current, ENABLED_SPACES, reduced);
+    const made = createOpenings(canvas.current, image.current, MOVING, reduced);
     engine.current = made;
     made?.setRunning(!pausedNow.current);
     return () => {
@@ -142,7 +142,7 @@ export function OpeningZones({
   };
 
   const onDown = (id: SpaceId, e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || ONLY_MOVES.has(id)) return;
     const spot = point(e);
     pressed.current = performance.now();
     clearTimeout(timer.current);
@@ -209,6 +209,7 @@ export function OpeningZones({
   };
 
   const onClick = (id: SpaceId, touch: boolean, detail: number) => {
+    if (ONLY_MOVES.has(id)) return;
     if (id === "under" || id === "cafeteria") {
       // Already handled by the pointer. detail 0 is a click without one, from
       // assistive technology.
@@ -231,7 +232,7 @@ export function OpeningZones({
 
   return (
     <div ref={layer} style={{ ...PICTURE_BOX, pointerEvents: "none" }}>
-      {OPENINGS.filter((o) => ENABLED_SPACES.has(o.id)).map((o) => {
+      {OPENINGS.filter((o) => MOVING.has(o.id)).map((o) => {
         const box = boxStyle(o.box);
         const touch = o.touchBox && boxStyle(o.touchBox);
         const vars = {
@@ -242,6 +243,8 @@ export function OpeningZones({
             "--tclip": "none",
           }),
           pointerEvents: "auto",
+          // It is not something to press.
+          ...(ONLY_MOVES.has(o.id) && { cursor: "inherit" }),
         } as CSSProperties;
         return (
           <button

@@ -166,6 +166,7 @@ The surfaces below are CC0 1.0. No credit is required.
 
 | Where | What | Asset | By |
 |---|---|---|---|
+| Cafeteria | Photograph on the blue machine | [Snowy Hillside](https://polyhaven.com/a/snowy_hillside) | Andreas Mischok |
 | Cafeteria | Smears on the tables | [Smear002](https://ambientcg.com/a/Smear002) | Lennart Demes, ambientCG |
 | Cafeteria | Fine marks in the floor polish | [SurfaceImperfections016](https://ambientcg.com/a/SurfaceImperfections016) | Lennart Demes, ambientCG |
 | Snow | Snow | [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
