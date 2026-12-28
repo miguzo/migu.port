@@ -25,9 +25,8 @@ const LOAD_LIMIT_MS = 15000;
 
 /** A breath: how long there is air. */
 const BREATH_S = 2.5;
-/** She is seen first. Then the visitor's own breath takes the whole glass. */
-const SEEN_MS = 350;
-const ARRIVE_S = 2.5;
+/** The glass is misted before anybody comes, as it is in the hub: she is only seen where it is wiped. */
+const MISTED: Move = { x: 0, y: 0, s: 1, fog: 0.95 };
 /** Hers dries by itself. */
 const STAYS_S = 5;
 const DRIES_S = 11;
@@ -119,8 +118,7 @@ export default function Glass(props: SpaceProps) {
     let far = 0;
     let farFrom = 1;
     let press: Press | null = null;
-    /** When the visitor's first breath began, and when hers did, on this clock. */
-    let arrived = -1;
+    /** When her breath reached the glass, on this clock. */
     let hers = { state: "waits" as "waits" | "free" | "there", since: 0, length: 1 };
     let warm = 0;
     let onLeather = false;
@@ -154,10 +152,10 @@ export default function Glass(props: SpaceProps) {
       let move: Move | undefined;
       if (known && (old.w !== w || old.h !== h)) {
         const s = clamp(Math.min(w / old.w, h / old.h), 0.5, 2);
-        move = { x: (w - old.w * s) / 2, y: (h - old.h * s) / 2, s, fog: arrived < 0 ? 0 : 0.95 };
+        move = { x: (w - old.w * s) / 2, y: (h - old.h * s) / 2, s, fog: MISTED.fog };
       }
-      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move);
-      if (move || !known) water.resize(w, h, move ?? { x: 0, y: 0, s: 1, fog: 0 }, layout.worn);
+      surface?.resize(layout, Math.min(window.devicePixelRatio || 1, q.dpr), q.texels, move ?? (known ? undefined : MISTED));
+      if (move || !known) water.resize(w, h, move ?? MISTED, layout.worn);
       if (move && press) { press.x = press.x * move.s + move.x; press.y = press.y * move.s + move.y; }
       fitted = !!surface;
       paneEl.style.transform = `translate(${x}px, ${y}px)`;
@@ -342,17 +340,13 @@ export default function Glass(props: SpaceProps) {
           const grow = 1 - Math.exp(-t * 1.5);
           give(p.x, p.y, 52 + (reach() - 52) * grow, 1.25 * (1 - smooth(BREATH_S * 0.7, BREATH_S, t)), false);
         }
-      } else if (arrived >= 0 && now - arrived < ARRIVE_S) {
-        const { w, h } = layout.pane;
-        const k = (now - arrived) / ARRIVE_S;
-        give(w * 0.5, h * 0.56, Math.hypot(w, h) * (0.26 + 1.6 * k * k), 0.3 + 0.9 * k, true);
       }
     };
 
     /** Once, after her mouth is free, a breath of hers reaches the glass. She does not know. */
     const settle = (now: number): Look["settled"] => {
       const { mouth, face, pane: { w, h } } = layout;
-      if (hers.state === "waits" && arrived >= 0 && now - arrived > ARRIVE_S
+      if (hers.state === "waits"
         && water.wiped(mouth.x, mouth.y, 36 * face.scale, 20 * face.scale) > FREE) hers = { ...hers, state: "free" };
       if (hers.state !== "there") return null;
       const t = now - hers.since;
@@ -405,10 +399,6 @@ export default function Glass(props: SpaceProps) {
         if (k === 1) { finish(); return; }
       }
 
-      if (arrived < 0 && phase !== "back" && t > (direct || reduced ? 900 : TAKEOVER_MS + NEAR_MS * 0.8) + SEEN_MS) {
-        arrived = now;
-        sound.breathe();
-      }
       breathe(now, dt);
       water.step(dt, surface!, now);
       if (press) {

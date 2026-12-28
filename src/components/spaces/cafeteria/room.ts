@@ -166,6 +166,14 @@ export class RoomSound {
     });
   }
 
+  /** A tube that loses its light for a moment: one small click, far up. */
+  flicker() {
+    if (!this.on) return;
+    void this.player.once("starters", {
+      slot: Math.floor(Math.random() * CLICKS.length), length: STARTER_S, volume: 0.09, into: this.spot(0.15, 0.7, this.all),
+    });
+  }
+
   private cool(n: number) {
     if (n >= COOLING.length) return;
     this.tick = window.setTimeout(() => {

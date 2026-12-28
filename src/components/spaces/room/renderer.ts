@@ -6,7 +6,8 @@ import { cover, Film, HEAD, Program } from "../film";
  * Each place is a few pictures added in linear light: what is lit by the day
  * and by the small room, then what the bulb behind the visitor lights. Nine
  * renders of the visitor's own shadow are kept as ratios of the bulb's light,
- * so the shadow falls over every shape by itself.
+ * so the shadow falls over every shape by itself. One of them is shown: whoever
+ * only looks around does not move, and neither does the shadow.
  *
  * `kneel` keeps the units of the hub: 1 is the width of the hub picture, and
  * the camera is the hub's own, only wider. The others are frames of their own:
@@ -16,7 +17,8 @@ import { cover, Film, HEAD, Program } from "../film";
 export const KNEEL = { w: 3.8, h: 2.4, up: 1.45 };
 export const WINDOW = { w: 2400, h: 1500 };
 export const HUB_RATIO = 1619 / 2127;
-export const BODY_STEPS = 9;
+/** The visitor in the middle, of nine. */
+const UPRIGHT = 4;
 
 export type View = "kneel" | "window" | "field" | "yard" | "pane";
 /** Under the sky: it snows everywhere, not only behind the panes. */
@@ -32,10 +34,6 @@ export type Look = {
   size: number;
   /** 0: only the hub picture on the page colour. 1: the whole room, on film. */
   reveal: number;
-  /** Where the visitor leans, -1 to 1. */
-  lean: number;
-  /** The chest, -1 to 1. */
-  breath: number;
   /** 0 to 1, the light of the thing under the hand. */
   warm: number;
   /** 0 to 1, a little more day in the panes. */
@@ -55,23 +53,33 @@ export type Look = {
 const SCENE = `${HEAD}
 uniform sampler2D uHub,uNight,uLamp,uBody,uMask;
 uniform vec2 uRes; uniform vec3 uView;
-uniform float uDpr,uKneel,uReveal,uStep,uBreath,uWarm,uDay,uShe,uTime,uOpen,uFar,uOut; uniform vec2 uHead;
+uniform float uDpr,uKneel,uReveal,uStep,uWarm,uDay,uShe,uTime,uOpen,uFar,uOut; uniform vec2 uHead;
 const vec3 PAGE=vec3(0.00972,0.00972,0.01096);
 float body(vec2 uv,float i){
   vec2 c=vec2(mod(i,3.),floor(i/3.)),q=clamp(uv,vec2(.003),vec2(.997));
   float r=texture(uBody,(c+q)/3.).r; return r*r;
 }
-// Snow: three depths, the nearest one large and soft.
-float flakes(vec2 p,float n,float speed,float drift,float r,float soft,float rare){
-  p.y-=uTime*speed; p.x+=uTime*drift+.06*sin(p.y*2.1+uTime*.4);
-  p*=n; vec2 i=floor(p),f=fract(p)-.5; float k=h(i+n);
-  if(k>rare) return 0.;
-  vec2 c=(vec2(h(i+3.1),h(i+7.7))-.5)*.62; float s=r*(.55+.9*h(i+11.3));
-  return smoothstep(s,s*(1.-soft),length((f-c)*vec2(1.,.86)))*(.55+.45*h(i+5.));
+float soft(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y); }
+float mist(vec2 p){ return soft(p)*.55+soft(p*2.1+3.7)*.3+soft(p*4.3+9.1)*.15; }
+// Snow at night is only there where a light is. Every flake falls at its own pace,
+// sways on its own, and catches the light when it turns. The wind comes and goes.
+float fall(vec2 p,float n,float speed,float r,float rare,float wind){
+  p.x+=wind*p.y; p*=vec2(n,n*.5); float col=h(vec2(floor(p.x),n)); p.y-=uTime*speed*n*.5*(.75+.5*col)+col*17.;
+  vec2 i=floor(p); if(h(i+n)>rare) return 0.;
+  float a=h(i+3.1),b=h(i+7.7),t=uTime*(.7+.9*b)+a*6.28;
+  vec2 f=fract(p)-.5-vec2((a-.5)*.4+.17*sin(t),(b-.5)*.4+.05*sin(t*1.7)); f.y*=2.; f.x+=(wind+.10*cos(t))*f.y;
+  f.y=max(abs(f.y)-.045-.05*a,0.); float s=r*(.45+.75*h(i+11.3)*h(i+11.3));
+  return exp(-dot(f,f)/(s*s))*(.30+.70*b)*(.62+.38*sin(t*2.3+b*9.));
+}
+// Those right before the eye are only soft round spots.
+float near(vec2 p,float n,float speed,float wind){
+  p.x+=wind*p.y; p*=n; p.y-=uTime*speed*n; vec2 i=floor(p); if(h(i+n)>.20) return 0.;
+  float a=h(i+3.1),b=h(i+7.7); vec2 f=fract(p)-.5-vec2((a-.5)*.4+.10*sin(uTime*.6+a*6.28),(b-.5)*.4); float s=.09+.12*a;
+  return smoothstep(s,s*.45,length(f))*(.4+.6*b);
 }
 void main(){
   vec2 px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr,uv,snow;
-  float inside=0.,rate; vec3 hub=vec3(0.); vec2 p=vec2(0.);
+  float inside=0.; vec3 hub=vec3(0.); vec2 p=vec2(0.);
   if(uKneel>.5){
     p=(px-uView.xy)/uView.z;
     uv=vec2(.5+p.x/${KNEEL.w.toFixed(2)},(p.y+${KNEEL.up.toFixed(2)})/${KNEEL.h.toFixed(2)});
@@ -79,8 +87,8 @@ void main(){
     vec2 e=min(hv,1.-hv)*vec2(1.,${HUB_RATIO.toFixed(6)});
     float one=1./(uView.z*uDpr);
     inside=smoothstep(-one*.5,max(one*.5,.014*uReveal),min(e.x,e.y));
-    hub=texture(uHub,clamp(hv,0.,1.)).rgb; snow=p*1.7; rate=.45;
-  } else { uv=(px-uView.xy)/vec2(uView.z,uView.z*${(WINDOW.h / WINDOW.w).toFixed(5)}); snow=uv*vec2(1.6,1.); rate=1.; }
+    hub=texture(uHub,clamp(hv,0.,1.)).rgb; snow=p*1.7;
+  } else { uv=(px-uView.xy)/vec2(uView.z,uView.z*${(WINDOW.h / WINDOW.w).toFixed(5)}); snow=uv*vec2(1.6,1.); }
   // Outside is a collage: blue is how near a thing is, and near things slide a little more.
   if(uOpen>.5){ vec2 q=uv; uv=q-uHead*texture(uMask,q).b; uv=q-uHead*texture(uMask,uv).b; }
   vec3 mask=texture(uMask,uv).rgb; float air=max(mask.r,uOpen);
@@ -90,26 +98,33 @@ void main(){
   night*=1.+.22*uDay*mask.r;
   // Kneeling, what is lit up under the hand far away is the door, and the snow light it lets in.
   if(uKneel>.5) night*=1.+.40*uFar*(1.-smoothstep(.27,.36,uv.x));
-  float i=floor(uStep),f=smoothstep(0.,1.,uStep-i);
-  vec2 lift=vec2(0.,.0022*uBreath);
-  float r=mix(body(uv+lift,i),body(uv+lift,min(i+1.,8.)),f);
+  float r=body(uv,uStep);
   // The small room has a light of its own, and the bulb over it. The visitor's
   // shadow falls into it too: green is the lamp on that picture, blue the rest.
-  hub*=mix(vec3(1.),vec3(1.05,1.,.90)*(3.*mask.b*mix(.62,1.,r)+2.*mask.g*r),uReveal);
+  hub*=mix(vec3(1.),vec3(1.12,1.,.80)*(3.*mask.b*mix(.62,1.,r)+2.*mask.g*r),uReveal);
   // Somebody that near also stands between the box and the rest of the room.
   if(uKneel>.5) night*=mix(mix(.50,1.,r),1.,mask.r);
   vec3 c=mix(night,hub,inside);
   // Across the field only the small lamp over the door goes on when the others are out.
   c+=texture(uLamp,uv).rgb*r*(1.-inside)*uReveal*(1.+.45*uFar*(1.-uKneel))*mix(1.,mask.g,uOut)*(1.-.8*her);
-  float open=0.;
-  if(uOpen>.5){
-    vec2 q=uv*vec2(1.6,1.); q.x+=q.y*.16;
-    open=flakes(q,64.,.030,.010,.17,.9,.30)*.30+flakes(q+1.3,38.,.055,.016,.15,.9,.20)*.42
-        +flakes(q+7.1,19.,.105,.030,.10,.9,.12)*.50+flakes(q+4.4,5.,.26,.075,.085,1.,.10)*.16;
+  if(air>.01&&uReveal>.01){
+    vec2 q=uOpen>.5?uv*vec2(1.6,1.):snow; float wind=.12+.07*sin(uTime*.11)+.03*sin(uTime*.27);
+    // The light that hangs in the air there: the lamps and panes, seen very much out of focus.
+    vec3 lit=(textureLod(uLamp,uv,5.).rgb*.6+textureLod(uLamp,uv,6.5).rgb*.9)*mix(1.,mask.g,uOut*uOpen);
+    float grain=fall(q,140.,.030,.17,.46,wind)*.60+fall(q+1.7,84.,.046,.165,.38,wind)*.95+fall(q+5.3,46.,.074,.135,.20,wind*1.15)*1.15;
+    grain+=near(q+2.9,7.,.13,wind*1.3)*.13+near(q+8.3,12.,.105,wind*1.2)*.17;
+    float day=fall(q+8.1,110.,.040,.12,.26,wind)*.020;
+    // A gust takes the dry snow along the ground, in thin sheets.
+    if(uOpen>.5){
+      float gust=smoothstep(.35,.95,soft(vec2(uTime*.13,3.))),low=smoothstep(.76,.86,uv.y)*(1.-.7*mask.b);
+      float sheet=soft(vec2(q.x*2.6-uTime*.42+q.y*3.,q.y*30.+1.4*soft(vec2(q.x*3.-uTime*.3,7.))))*soft(vec2(q.x*7.-uTime*.75,q.y*64.));
+      grain+=smoothstep(.18,.62,sheet)*gust*low*.30; day+=smoothstep(.18,.62,sheet)*gust*low*.020;
+    }
+    // What drifts between the trees, and over the ground.
+    float veil=mist(q*vec2(2.2,5.)+vec2(uTime*.018,uTime*.003))-.46;
+    vec3 out_=lit*grain*2.+vec3(.46,.48,.49)*day+night*veil*.34*(uOpen>.5?smoothstep(.05,.45,uv.y)*(1.-.55*mask.b):.6);
+    c+=out_*air*(1.-inside)*uReveal*(1.-her);
   }
-  float near=flakes(snow,3.4,.17*rate,.035,.09,1.,.10)*.30;
-  float s=flakes(snow,14.,.075*rate,.012,.12,.6,.30)*.8+flakes(snow+3.7,27.,.05*rate,.008,.15,.6,.38)*.55;
-  c+=(uOpen>.5?open*.62:uKneel>.5?s*.30:s*.5+near)*air*(1.-inside)*vec3(.46,.48,.49)*uReveal;
   c*=1.+.14*uWarm*inside;
   if(uKneel>.5){
     float away=length(max(vec2(abs(p.x)-.5,abs(p.y)-.3806),0.));
@@ -181,9 +196,7 @@ export class RoomRenderer {
     gl.uniform3f(scene.u("uView"), look.x, look.y, look.size);
     gl.uniform1f(scene.u("uKneel"), look.view === "kneel" ? 1 : 0);
     gl.uniform1f(scene.u("uReveal"), look.reveal);
-    const step = ((look.lean + 1) / 2) * (BODY_STEPS - 1);
-    gl.uniform1f(scene.u("uStep"), Math.min(BODY_STEPS - 1.001, Math.max(0, step)));
-    gl.uniform1f(scene.u("uBreath"), look.breath);
+    gl.uniform1f(scene.u("uStep"), UPRIGHT);
     gl.uniform1f(scene.u("uWarm"), look.warm);
     gl.uniform1f(scene.u("uDay"), look.day);
     gl.uniform1f(scene.u("uShe"), look.she);

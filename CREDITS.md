@@ -180,7 +180,8 @@ and the sheets `on-carpet`, `on-table`, `on-field` and `on-snow` in
 `public/next/image/spaces/pages/` are collages of photographs, lit by a light
 rendered in Blender. The miniature is the hub picture itself. The plan of the room,
 the house and the far building are made for the site. The trees, the sky, the front
-of the house, the wallpaper, one curtain and the figure at the window come from
+of the house, stains on the carpet, the folds of the curtains and the figure at
+the window come from
 Igor's own pictures.
 
 Everything else in them is CC0 1.0. No credit is required.
@@ -188,18 +189,21 @@ Everything else in them is CC0 1.0. No credit is required.
 | Where | What | Asset | By |
 |---|---|---|---|
 | Room | Cup, saucer, teapot | [Tea Set 01](https://polyhaven.com/a/tea_set_01) | James Ray Cock, Rico Cilliers, Jurita Burger |
-| Room | Shape of the pillow | [Throw Pillows 01](https://polyhaven.com/a/throw_pillows_01) | Serhii Khromov |
-| Room | Chair | [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01) | Kuutti Siitonen |
+| Room, seen from outside | Shape of the pillow | [Throw Pillows 01](https://polyhaven.com/a/throw_pillows_01) | Serhii Khromov |
+| Room, seen from outside | Chair | [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01) | Kuutti Siitonen |
 | Room | Papers | [Office Notepads](https://polyhaven.com/a/office_notepads) | Ulan Cabanilla |
 | Room | Floor, table | [Old Wood Floor](https://polyhaven.com/a/old_wood_floor) | Guillaume Monsergent |
 | Room | Walls under the paper, ceiling | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
 | Room | Box of the miniature | [Plywood](https://polyhaven.com/a/plywood) | Rob Tuytel |
-| Room | Carpet, table and tray | [Lythwood Room](https://polyhaven.com/a/lythwood_room) | Greg Zaal |
+| Room | Carpet | [Lythwood Room](https://polyhaven.com/a/lythwood_room) | Greg Zaal |
 | Room | Bare plaster | [Creepy Bathroom](https://polyhaven.com/a/creepy_bathroom) | Greg Zaal |
 | Room | Folds of the curtains | [Small Empty Room 3](https://polyhaven.com/a/small_empty_room_3) | Sergej Majboroda |
 | Room | Carpet from near | [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) | Rohit Seervi |
-| Room | Settee | [Settee, c. 1780](https://clevelandart.org/art/1979.6) | Philippe-Joseph Pluvinet, The Cleveland Museum of Art |
-| Room | Chair at the window | [Side Chair, c. 1790-1800](https://clevelandart.org/art/1986.208.1) | The Cleveland Museum of Art |
+| Room | Sofa | [Sofa 01](https://polyhaven.com/a/Sofa_01) | Kirill Sannikov |
+| Room | Work lamp | [Desk Lamp Arm 01](https://polyhaven.com/a/desk_lamp_arm_01) | Yann Kervran, Kuutti Siitonen |
+| Room | Chair | [Painted Wooden Chair 02](https://polyhaven.com/a/painted_wooden_chair_02) | Kirill Sannikov |
+| Room | Table | [Small Wooden Table 01](https://polyhaven.com/a/small_wooden_table_01) | Ulan Cabanilla |
+| Room | Wallpaper | [Sidewall, 1905-1915](https://collection.cooperhewitt.org/view/objects/asitem/id/160687) | S. A. Maxwell & Co., Cooper Hewitt, Smithsonian Design Museum |
 | Field, house, windows | Snow and grass on the ground | [Snowy Hillside 02](https://polyhaven.com/a/snowy_hillside_02) | Andreas Mischok |
 | Field, house, windows | Branches near the eye | [Snowy Park 01](https://polyhaven.com/a/snowy_park_01) | Oliksiy Yakovlyev |
 | House | Boards | [Wood Planks Grey](https://polyhaven.com/a/wood_planks_grey) | Rob Tuytel |

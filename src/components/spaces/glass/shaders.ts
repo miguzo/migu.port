@@ -32,11 +32,11 @@ const WATER_SIZE = 24;
 export const STEP = `#version 300 es
 precision highp float;
 uniform sampler2D uFog,uMarks,uNoise;
-uniform vec2 uPane; uniform float uDry,uDt,uFirst;
+uniform vec2 uPane; uniform float uDry,uDt,uFirst,uFresh;
 uniform vec4 uBlow; uniform float uRate,uGentle;
 in vec2 v; layout(location=0) out vec4 oFog; layout(location=1) out vec4 oMarks;
 void main(){
-  if(uFirst>.5){ oFog=vec4(0.,1.,0.,0.); oMarks=vec4(0.); return; }
+  if(uFirst>.5){ oFog=vec4(uFresh,1.,0.,0.); oMarks=vec4(0.); return; }
   vec2 p=v*uPane; vec4 f=texture(uFog,v),m=texture(uMarks,v);
   if(uRate>0.){
     vec4 n=texture(uNoise,p/310.),n2=texture(uNoise,p.yx/470.+.37);
@@ -413,8 +413,9 @@ void main(){
     // The picture is a sheet with a hole in it, and she is further away.
     vec2 uv=(h-CROP)/CROP_SIZE;
     float hole=(1.-texture(uMask,uv).r)*step(0.,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-    vec3 through=her(p,0.);
-    hub=mix(hub,mix(hub,through,hole),smoothstep(0.,.05,uFar));
+    // The mist is in the picture. She is only where it has been opened.
+    vec4 m=texture(uMarks,u.xy); float shut=smoothstep(.05,.7,texture(uFog,u.xy).r)*(1.-max(wiped(m.r)*smoothstep(.02,.68,m.g),smoothstep(.36,.48,m.b)*m.a));
+    hub=mix(hub,her(p,0.),hole*(1.-shut));
     c=mix(hub,c,close);
   }
   o=vec4(enc(c)+(hash(gl_FragCoord.xy)-.5)/255.*step(.001,uFar),1.);

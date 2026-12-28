@@ -7,6 +7,7 @@ import { focal, frameFor, onWindow, TALL, type Frame, type V3 } from "./cafeteri
 import { RoomSound } from "./cafeteria/room";
 import { CafeteriaSound } from "./cafeteria/sound";
 import { around as limitsAt, eyesAt, LEVELS, towards as farPoint } from "./cafeteria/stop";
+import { Tired, TIRED } from "./cafeteria/tired";
 import { Walker } from "./cafeteria/walker";
 import { leaveOnWall, leftOnWall } from "@/components/hub/traces";
 import { depth } from "@/components/hub/version";
@@ -15,7 +16,7 @@ import { LostPages } from "./pages/lost-page";
 import { pageAt } from "./pages/deck";
 import { SURFACES } from "./pages/surfaces";
 import { Closer, Ears, NEAR, nearPage } from "./closer";
-import { atBottom, Guide, sideOf, type Sign } from "./guide";
+import { reach, atBottom, Guide, looking, type Sign } from "./guide";
 import { Subtitles } from "./subtitles";
 import styles from "./cafeteria/cafeteria.module.css";
 
@@ -31,12 +32,15 @@ const ADAPT_MS = 1400;
 const LOAD_LIMIT_MS = 20000;
 const FADE_MS = 500;
 /** Turning the head: how far for the hand, how late, and how long it glides. */
-const TURN = { mouse: 0.8, touch: 1.15 };
+const TURN = 1.15;
 const HEAVY = 0.26;
 const GLIDE_S = 0.3;
 const TAP_PX = 9;
-/** How far a click on the side turns the head, in radians. */
-const STEP = 0.42;
+/** How far the hand turns the head to each side, and up and down, in radians. */
+const ACROSS = 0.62;
+const UP = 0.14;
+/** The head has gone somewhere by itself: so far the hand moves before it leads again. */
+const AGAIN_PX = 70;
 /** At the window the head turns by itself, slowly, to what matters there. */
 const LOOK_S = 0.9;
 /** The eyes, used to the dark, when the light is back. */
@@ -93,6 +97,8 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
     const subtitles = new Subtitles(el, "/sounds/spaces/cafeteria/track.json");
     const noises = new RoomSound(ears.audio, () => sound.level());
 
+    const tired = new Tired(() => noises.flicker());
+
     // ---------- STATE ----------
     let phase: "load" | "here" | "out" = "load";
     let since = 0;
@@ -128,8 +134,10 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
     let frame: Frame = frameFor(vw, vh);
     let lens = focal(frame, vw, vh);
     const shape = () => (frame === TALL ? "tall" : "wide");
-    const stop = () => room?.stops?.[shape()];
-    const named = (it: Place, unlit = false) => `${it}${unlit ? " dark" : ""}${it === "note" ? "" : frame.suffix}`;
+    /** Two steps back from the last window, in every shape: the glass and the switch are seen together. */
+    const stop = () => room?.stops?.tall;
+    const named = (it: Place, unlit = false) =>
+      `${it}${unlit ? " dark" : ""}${it === "note" || it === "window" ? "" : frame.suffix}`;
     const picture = async (name: string) => {
       const img = new Image();
       img.decoding = "async";
@@ -142,7 +150,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       const name = named(it, unlit);
       const known = coming.get(name);
       if (known) return known;
-      const p = (it === "window" ? loadPane(room!.variant, frame, unlit) : picture(name))
+      const p = (it === "window" ? loadPane(room!.variant, TALL, unlit) : picture(name))
         .then((img) => { if (!gone) gl.put(name, img); });
       coming.set(name, p);
       p.catch(() => coming.delete(name));
@@ -161,6 +169,8 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       if (place === "window") return [(dark ? s?.field : null) ?? s?.rest ?? 0, 0];
       return place === "note" ? [0, 0] : REST[place][shape()];
     };
+    /** Where the hand was when the head went by itself. Until it has moved on, it does not lead. */
+    let led: null | { x: number; y: number } = null;
     const settle = () => {
       const [yaw, pitch] = ahead();
       head.yaw = head.to.yaw = yaw;
@@ -237,6 +247,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
         if (place !== "window" || !gl.has(named("window", true))) return;
         switchTo(dark);
         lookTo = (dark ? stop()?.field : null) ?? null;
+        led = mouse;
       } else if (goal !== place) {
         window.history.pushState({ steps: depth() + 1 }, "", addressOf(goal));
         show(goal);
@@ -266,10 +277,12 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       return it ? { x: vw / 2 + it.x, y: vh / 2 + it.y } : null;
     };
     const inside = (x: number, y: number, a: V3, b: V3, more: number) => {
-      const p = point(a);
-      const q = point(b);
-      return !!p && !!q && x > Math.min(p.x, q.x) - more && x < Math.max(p.x, q.x) + more
-        && y > Math.min(p.y, q.y) - more && y < Math.max(p.y, q.y) + more;
+      // All four corners: what lies on a table is seen from the side.
+      const at = [a, [b[0], a[1], a[2]] as V3, b, [a[0], b[1], b[2]] as V3].map(point);
+      if (at.some((it) => !it)) return false;
+      const xs = at.map((it) => it!.x);
+      const ys = at.map((it) => it!.y);
+      return x > Math.min(...xs) - more && x < Math.max(...xs) + more && y > Math.min(...ys) - more && y < Math.max(...ys) + more;
     };
     const under = (x: number, y: number, touch: boolean): Goal | null => {
       if (phase !== "here" || cut || crossing || lost.isOpen || carnet.isOpen) return null;
@@ -292,12 +305,22 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
 
     // ---------- THE HAND ----------
     const ends = () => limitsAt(lens, vw, vh);
-    const turn = (dx: number, dy: number, touch: boolean) => {
-      const k = (touch ? TURN.touch : TURN.mouse) / lens;
+    const turn = (dx: number, dy: number) => {
+      const k = TURN / lens;
       const end = ends();
       lookTo = null;
       head.to.yaw = clamp(head.to.yaw - dx * k, -end.yaw, end.yaw);
       head.to.pitch = clamp(head.to.pitch + dy * k, -end.pitch, end.pitch);
+    };
+    /** The head goes where the hand is. */
+    const face = (x: number, y: number) => {
+      if (place === "note" || cut || (led && Math.hypot(x - led.x, y - led.y) < AGAIN_PX)) return;
+      led = null;
+      lookTo = null;
+      const end = ends();
+      const [yaw, pitch] = ahead();
+      head.to.yaw = clamp(yaw + looking(x, vw) * ACROSS, -end.yaw, end.yaw);
+      head.to.pitch = clamp(pitch - looking(y, vh) * UP, -end.pitch, end.pitch);
     };
     const mark = (x: number, y: number) => {
       const on = under(x, y, false);
@@ -308,15 +331,16 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
     };
     const guide = new Guide(el);
     /** What a click does here, and what the cursor says of it. */
-    const aim = (x: number, y: number, touch: boolean): { sign: Sign; goal: Goal | null } => {
-      const goal = under(x, y, touch);
+    const aim = (x: number, y: number, touch: boolean): { sign: Sign | null; goal: Goal | null } => {
+      const goal = atBottom(y, vh) ? under(x, y, touch) : reach<Goal>(x, y, (u, v) => under(u, v, touch), (it) => THING.includes(it));
       if (goal && THING.includes(goal)) return { sign: "thing", goal };
-      const side = place === "note" ? null : sideOf(x, vw);
-      const end = ends().yaw - 0.03;
-      if (side && (side === "left" ? head.to.yaw > -end : head.to.yaw < end)) return { sign: side, goal: null };
       if (atBottom(y, vh)) return { sign: "back", goal: "back" };
-      // The last window goes on to the house, once it is seen. Where nothing goes on, one goes back.
-      const next = goal ?? ONWARDS[place] ?? (place === "window" && dark && eyes > 0.3 ? "house" : "back");
+      // At the last window what comes next is the switch, and then the house, once it is seen.
+      if (place === "window" && !goal) {
+        if (!dark) return { sign: "thing", goal: "light" };
+        return eyes > 0.3 ? { sign: "on", goal: "house" } : { sign: null, goal: null };
+      }
+      const next = goal ?? ONWARDS[place] ?? "back";
       return { sign: next === "back" || next === "out" ? "back" : "on", goal: next };
     };
     const busy = () => phase !== "here" || !!cut || !!crossing || lost.isOpen || carnet.isOpen;
@@ -331,19 +355,18 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
         lean.tx = (e.clientX / vw) * 2 - 1;
         lean.ty = (e.clientY / vh) * 2 - 1;
         mouse = { x: e.clientX, y: e.clientY };
-      }
-      if (!hand) {
-        if (e.pointerType === "mouse") mark(e.clientX, e.clientY);
+        if (phase === "here" && !lost.isOpen && !carnet.isOpen) face(e.clientX, e.clientY);
+        if (!hand) mark(e.clientX, e.clientY);
         return;
       }
+      if (!hand) return;
       if (e.pointerId !== hand.id) return;
       const last = hand.trail[hand.trail.length - 1];
       if (!hand.far && Math.hypot(e.clientX - hand.x, e.clientY - hand.y) > TAP_PX) {
         hand.far = true;
         closer.show(null);
-        if (!hand.touch) el.dataset.hand = "held";
       }
-      if (hand.far) turn(e.clientX - last.x, e.clientY - last.y, hand.touch);
+      if (hand.far) turn(e.clientX - last.x, e.clientY - last.y);
       hand.trail.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
       while (hand.trail.length > 2 && e.timeStamp - hand.trail[0].t > 100) hand.trail.shift();
     };
@@ -354,36 +377,29 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       if (e.type === "pointercancel") return;
       if (!far) {
         if (busy()) return;
-        const { sign, goal } = aim(e.clientX, e.clientY, touch);
-        if (sign === "left" || sign === "right") {
-          lookTo = null;
-          const end = ends().yaw;
-          head.to.yaw = clamp(head.to.yaw + (sign === "left" ? -STEP : STEP), -end, end);
-          return;
-        }
+        const { goal } = aim(e.clientX, e.clientY, touch);
         if (goal) to(goal);
         return;
       }
-      if (!touch) mark(e.clientX, e.clientY);
       const a = trail[0];
       const b = trail[trail.length - 1];
       if (e.timeStamp - b.t > 80 || b.t - a.t < 8) return;
       const k = (GLIDE_S * 1000) / (b.t - a.t);
-      turn(clamp((b.x - a.x) * k, -vw * 0.4, vw * 0.4), clamp((b.y - a.y) * k, -vh * 0.2, vh * 0.2), touch);
+      turn(clamp((b.x - a.x) * k, -vw * 0.4, vw * 0.4), clamp((b.y - a.y) * k, -vh * 0.2, vh * 0.2));
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") { back(); return; }
       if (e.key === "Enter" || e.key === " ") {
         if (e.target instanceof HTMLButtonElement) return;
-        const goal = place === "window" ? "light" : ONWARDS[place];
+        const goal = place === "window" ? (dark && eyes > 0.3 ? "house" : "light") : ONWARDS[place];
         if (goal) to(goal);
         return;
       }
       const by = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       if (!by) return;
       e.preventDefault();
-      turn(by[0] * lens * 0.16, by[1] * lens * 0.1, false);
+      turn(by[0] * lens * 0.16, by[1] * lens * 0.1);
     };
     el.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
@@ -419,8 +435,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       }
       subtitles.update(sound.time());
       // The room moves under a hand that does not.
-      if (hand?.far) guide.show(null);
-      else if (mouse && !busy()) guide.show(aim(mouse.x, mouse.y, false).sign);
+      if (mouse && !busy()) guide.show(aim(mouse.x, mouse.y, false).sign);
       vw = window.innerWidth;
       vh = window.innerHeight;
       const f = frameFor(vw, vh);
@@ -432,7 +447,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
           void load(place).then(settle, () => {});
           if (dark) void load("window", true).catch(() => {});
           frame = was;
-          if (gl.has(`${place}${place === "note" ? "" : f.suffix}`)) frame = f;
+          if (gl.has(`${place}${place === "note" || place === "window" ? "" : f.suffix}`)) frame = f;
         }
       }
       lens = focal(frame, vw, vh);
@@ -455,6 +470,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
       if (crossing) light = clamp(1 - (now - crossing) / CUT_MS[0], 0, 1);
 
       stepLight(now, dt);
+      tired.update(dt, !reduced && lamps === 1 && !lost.isOpen && !carnet.isOpen);
       const end = ends();
       if (lookTo !== null) {
         head.to.yaw = towards(head.to.yaw, lookTo, dt, LOOK_S);
@@ -475,6 +491,7 @@ export default function CafeteriaOnFoot(props: SpaceProps) {
         lit: named(place), dark: place === "window" ? named(place, true) : undefined, flat,
         focal: flat ? Math.max(vw, vh) * 1.06 : lens, yaw: head.yaw + sway, pitch: head.pitch + breath,
         shift: [lean.x * 0.018 + sway, lean.y * 0.018 + breath],
+        eye: place === "note" ? undefined : place === "window" ? stop()?.eye : EYES[place], tired: TIRED[tired.which], gone: tired.gone,
         lamps, eyes, glare: dazzle + (dark ? 0 : adapt * adapt),
       }, vw, vh, {
         amount: 0.9, light, time: reduced ? 0 : (now / 1000) % 3600, dpr: Math.min(window.devicePixelRatio || 1, 1.75),

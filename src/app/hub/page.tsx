@@ -511,7 +511,7 @@ export default function HomeMenu() {
             <div ref={pictureRef} data-picture style={PICTURE_BOX}>
               <Image
                 ref={imageRef}
-                src="/next/image/carsnew.png"
+                src="/next/image/carsnew-misted.webp"
                 alt="Menu principal"
                 fill
                 priority

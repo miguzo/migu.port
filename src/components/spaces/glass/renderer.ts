@@ -40,6 +40,8 @@ export class GlassRenderer implements Surface {
   private dpr = 1;
   private deep: boolean;
   private first = true;
+  /** The mist that is on it before anybody has touched it. */
+  private fresh = 0;
   private owed = 0;
   private blown: Blow | null = null;
 
@@ -227,7 +229,7 @@ export class GlassRenderer implements Surface {
     const old = this.states;
     this.size = { w, h };
     this.states = [this.state(w, h), this.state(w, h)];
-    if (!old.length) return;
+    if (!old.length) { this.fresh = move?.fog ?? 0; return; }
     // What was written stays.
     gl.useProgram(this.programs.copy.id);
     gl.uniform1i(this.programs.copy.at("uFrom"), 0);
@@ -295,6 +297,7 @@ export class GlassRenderer implements Surface {
       gl.uniform1f(p.at("uDry"), dry);
       gl.uniform1f(p.at("uDt"), dt);
       gl.uniform1f(p.at("uFirst"), this.first ? 1 : 0);
+      gl.uniform1f(p.at("uFresh"), this.fresh);
       gl.uniform4f(p.at("uBlow"), b?.x ?? 0, b?.y ?? 0, b?.rx ?? 1, b?.ry ?? 1);
       gl.uniform1f(p.at("uRate"), b?.rate ?? 0);
       gl.uniform1f(p.at("uGentle"), b?.gentle ? 1 : 0);

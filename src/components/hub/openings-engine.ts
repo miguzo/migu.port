@@ -1,9 +1,11 @@
 import type { SpaceId } from "@/components/spaces/types";
 import { FLAP, GLASS, PICTURE_H, PICTURE_W, POOL, POOL_FAR_LEG } from "./geometry";
 import * as shaders from "./openings-shaders";
-import { GLASS_BOX, leftOnGlass, leftOnWall } from "./traces";
+import { Mist, MIST_H, MIST_W } from "./mist";
+import { GLASS_BOX, leftOnWall } from "./traces";
 import { TEAR } from "@/components/spaces/cafeteria/hole";
 import { SLIT } from "@/components/spaces/cafeteria/plan";
+import { FACE, FACE_SRC } from "@/components/spaces/glass/standins";
 
 /**
  * The picture is served at most 1920 wide, so more pixels would show nothing.
@@ -168,6 +170,8 @@ export function createOpenings(
     cafeteria: shaders.FLAP,
   };
 
+  const mist = new Mist();
+
   // ---------- GPU SIDE ----------
   type Program = { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null };
   let programs: Partial<Record<SpaceId, Program>> = {};
@@ -175,6 +179,9 @@ export function createOpenings(
   let maskTexture: WebGLTexture | null = null;
   let slitTexture: WebGLTexture | null = null;
   let slit: HTMLImageElement | null = null;
+  let herTexture: WebGLTexture | null = null;
+  let her: HTMLImageElement | null = null;
+  let mistTexture: WebGLTexture | null = null;
   let quad: WebGLBuffer | null = null;
   let uploaded = "";
   let textureWidth = 0;
@@ -209,6 +216,26 @@ export function createOpenings(
     gl.bindTexture(gl.TEXTURE_2D, slitTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, slit);
     gl.generateMipmap(gl.TEXTURE_2D);
+  };
+
+  /** Until she is there the mist cannot be opened. */
+  const uploadHer = () => {
+    if (!her?.naturalWidth || gl.isContextLost()) return;
+    gl.activeTexture(gl.TEXTURE4);
+    herTexture ??= texture(gl.LINEAR_MIPMAP_LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, herTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, her);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  };
+
+  const uploadMist = () => {
+    if (!mist.changed) return;
+    mist.changed = false;
+    gl.activeTexture(gl.TEXTURE3);
+    mistTexture ??= texture(gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, mistTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MIST_W, MIST_H, 0, gl.RED, gl.UNSIGNED_BYTE, mist.bytes);
   };
 
   const setup = () => {
@@ -250,9 +277,11 @@ export function createOpenings(
     gl.activeTexture(gl.TEXTURE0);
     pictureTexture = texture(gl.LINEAR_MIPMAP_LINEAR);
     slitTexture = null;
-    leftTexture = null;
-    leftIs = null;
+    herTexture = null;
+    mistTexture = null;
+    mist.changed = true;
     uploadSlit();
+    uploadHer();
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
   };
@@ -284,11 +313,7 @@ export function createOpenings(
   const pressed = { id: null as SpaceId | null, x: 0, y: 0, at: -10, waits: false };
   const waiting = (id: SpaceId) => pressed.waits && pressed.id === id;
   let glow = 0;
-  /** The fog left on the glass: away while somebody is in there. */
-  let left = 0;
   let inside = false;
-  let leftIs: HTMLCanvasElement | null = null;
-  let leftTexture: WebGLTexture | null = null;
 
   const glints: Glint[] = [];
   let nextGlint = 2.4;
@@ -366,14 +391,12 @@ export function createOpenings(
   const stepGlass = (dt: number) => {
     if (time > nextBreath) {
       exhaleUntil = time + 1.35;
-      nextBreath = time + (over.glass ? 4.2 : 6.6 + Math.random() * 0.8);
+      nextBreath = time + 6.6 + Math.random() * 0.8;
     }
-    const held = waiting("glass");
-    const breathing = time < exhaleUntil || held;
-    const resting = over.glass ? 0.62 : 0;
-    const full = over.glass ? 1 : 0.92;
-    fog = breathing ? approach(fog, full, dt, held ? 0.1 : 0.55) : approach(fog, resting, dt, 1.7);
-    fogRadius = approach(fogRadius, held ? 330 : over.glass ? 175 : 72 + 44 * Math.min(1, fog * 1.4), dt, held ? 0.2 : 0.6);
+    // Not over what a hand is opening.
+    const breathing = time < exhaleUntil && !over.glass && !mist.open;
+    fog = breathing ? approach(fog, 0.5, dt, 0.55) : approach(fog, 0, dt, over.glass ? 0.4 : 1.7);
+    fogRadius = approach(fogRadius, 72 + 60 * Math.min(1, fog * 2.6), dt, 0.6);
   };
 
   const stepFlap = (dt: number) => {
@@ -420,26 +443,17 @@ export function createOpenings(
     if (target === 0 && lift < 0.004 && Math.abs(liftSpeed) < 0.02) lift = liftSpeed = 0;
   };
 
-  /** What somebody left on her window comes back once they are gone. */
-  const stepLeft = (dt: number) => {
-    const canvas = leftOnGlass();
-    const wanted = !inside && !waiting("glass") && canvas ? 1 : 0;
-    if (wanted && canvas !== leftIs && canvas) {
-      gl.activeTexture(gl.TEXTURE3);
-      leftTexture ??= texture(gl.LINEAR);
-      gl.bindTexture(gl.TEXTURE_2D, leftTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-      leftIs = canvas;
-      left = 0;
-    }
-    left = approach(left, wanted, dt, wanted ? 0.22 : 0.08);
+  /** It closes by itself, and at once when somebody goes up to it. */
+  const stepMist = (dt: number) => {
+    if (!inside && !waiting("glass")) mist.takeBack();
+    mist.step(dt, waiting("glass"));
   };
 
   /** Reduced motion: nothing by itself, and a still picture under a pointer. */
-  const stepStill = (dt: number) => {
+  const stepStill = () => {
     glints.length = 0;
     drops.length = 0;
-    fog = approach(fog, over.glass ? 0.7 : 0, dt, 0.12);
+    fog = 0;
     fogRadius = 118;
     lift = open ? 1 : pulled ?? (over.cafeteria ? 0.6 : leftOnWall().torn ? FLAP_TORN : 0);
     if (peeling) {
@@ -492,11 +506,10 @@ export function createOpenings(
     const has = {
       floor: enabled.has("floor") && (warmth.floor > 0.004 || glintData.some((v, i) => i % 2 === 1 && v > 0)),
       under: enabled.has("under") && wet,
-      glass: enabled.has("glass") && fog > 0,
+      glass: enabled.has("glass") && (fog > 0 || mist.open),
       cafeteria: enabled.has("cafeteria") && lift > 0,
     };
     if (glow > 0) has.floor = true;
-    if (left > 0) has.glass = enabled.has("glass");
     if (enabled.has("under") && warmth.under > 0.004) has.under = true;
     const any = has.floor || has.under || has.glass || has.cafeteria;
     if (!any && !painted) return;
@@ -531,9 +544,12 @@ export function createOpenings(
         gl.uniform1f(it.at("uFog"), fog);
         gl.uniform1f(it.at("uRadius"), fogRadius);
         gl.uniform1f(it.at("uDrift"), 14 * fog);
-        gl.uniform1i(it.at("uLeft"), 3);
-        gl.uniform1f(it.at("uLeftOn"), left);
-        gl.uniform4f(it.at("uLeftBox"), ...GLASS_BOX);
+        uploadMist();
+        gl.uniform1i(it.at("uMist"), 3);
+        gl.uniform4f(it.at("uMistBox"), ...GLASS_BOX);
+        gl.uniform1i(it.at("uHer"), 4);
+        gl.uniform1f(it.at("uHerOn"), herTexture ? 1 : 0);
+        gl.uniform4f(it.at("uHerBox"), FACE.x, FACE.y, FACE.x + FACE.w, FACE.y + FACE.h);
         paint();
       }
     }
@@ -565,8 +581,8 @@ export function createOpenings(
       warmth[id] = approach(warmth[id], over[id] ? 1 : 0, dt, reduced ? 0.12 : 0.28);
     }
     glow = approach(glow, waiting("floor") ? 1 : 0, dt, waiting("floor") ? 0.05 : 0.22);
-    stepLeft(dt);
-    if (reduced) stepStill(dt);
+    stepMist(dt);
+    if (reduced) stepStill();
     else {
       if (enabled.has("floor")) stepFloor(dt);
       if (enabled.has("under")) stepPool();
@@ -625,6 +641,16 @@ export function createOpenings(
   layout();
   schedule();
 
+  if (enabled.has("glass")) {
+    const image = new Image();
+    image.src = FACE_SRC;
+    image.decode().then(() => {
+      if (destroyed) return;
+      her = image;
+      uploadHer();
+    }, () => { /* then the mist stays closed */ });
+  }
+
   if (enabled.has("cafeteria")) {
     const image = new Image();
     image.src = SLIT_SRC;
@@ -638,13 +664,14 @@ export function createOpenings(
   return {
     hover: (id, on) => {
       over[id] = on;
-      if (id === "glass" && on) nextBreath = Math.min(nextBreath, time + 0.05);
+      if (id === "glass" && on) mist.lift();
       if (id === "under" && on) lastRing.at = -10;
     },
     point: (x, y) => {
       pointer.x = x;
       pointer.y = y;
       pointer.moved = true;
+      if (over.glass) mist.wipe(x, y);
     },
     press: (id, x, y) => {
       Object.assign(pressed, { id, x, y, at: time, waits: true });
@@ -702,7 +729,8 @@ export function createOpenings(
       gl.deleteTexture(pictureTexture);
       gl.deleteTexture(maskTexture);
       gl.deleteTexture(slitTexture);
-      gl.deleteTexture(leftTexture);
+      gl.deleteTexture(herTexture);
+      gl.deleteTexture(mistTexture);
       gl.deleteBuffer(quad);
     },
   };

@@ -135,14 +135,19 @@ void main() {
   color = vec4(c * a + spec, a);
 }`;
 
-/** Breath on the inside of the glass: it blurs what is behind it and pales. */
+/**
+ * The mist is in the picture. Where a hand has opened it she is behind it, and
+ * now and then there is a breath on the inside.
+ */
 export const GLASS = `${HEAD}
 uniform float uFog;     // 0 to 1
 uniform float uRadius;
 uniform float uDrift;
-uniform sampler2D uLeft;  // red: the fog somebody left on it
-uniform float uLeftOn;
-uniform vec4 uLeftBox;
+uniform sampler2D uMist;  // red: 1 misted, 0 open
+uniform sampler2D uHer;   // the glass as it is without mist
+uniform float uHerOn;
+uniform vec4 uMistBox;
+uniform vec4 uHerBox;
 void main() {
   float pane = smoothstep(0.45, 0.95, mask(p).g);
   if (pane <= 0.0) { color = vec4(0.0); return; }
@@ -150,16 +155,25 @@ void main() {
   float n = noise(p * 0.030 + 7.0) * 0.6 + noise(p * 0.075) * 0.3 + noise(p * 0.19) * 0.1;
   float r = length(d) + (n - 0.5) * uRadius * 0.75;
   float f = uFog * smoothstep(uRadius * 1.12, uRadius * 0.12, r) * pane;
-  if (uLeftOn > 0.0) {
-    vec2 q = (p - uLeftBox.xy) / (uLeftBox.zw - uLeftBox.xy);
-    f = max(f, uLeftOn * 0.62 * texture(uLeft, q).r * (0.82 + 0.36 * n) * pane);
+  // Where it is open. The side of a stroke breaks up into drops.
+  vec2 q = (p - uMistBox.xy) / (uMistBox.zw - uMistBox.xy);
+  float still = texture(uMist, q).r;
+  float drops = noise(p * 0.55) * 0.6 + noise(p * 0.23 + 40.0) * 0.4 - 0.5;
+  float open = uHerOn * pane * (1.0 - smoothstep(0.02, 0.86, still + drops * 0.20 * smoothstep(0.0, 0.3, still)));
+  vec4 under = vec4(0.0);
+  if (open > 0.002) {
+    vec3 her = texture(uHer, (p - uHerBox.xy) / (uHerBox.zw - uHerBox.xy)).rgb;
+    // The water that was pushed aside hangs on the lower side, and catches a little light.
+    float below = texture(uMist, q + vec2(0.0, 7.0) / (uMistBox.zw - uMistBox.xy)).r - still;
+    float bead = smoothstep(0.05, 0.4, below) * open * (1.0 - open) * 4.0 * smoothstep(0.35, 0.8, noise(p * 0.12 + 9.0));
+    under = vec4(her * open + vec3(0.13, 0.145, 0.15) * bead, open);
   }
-  if (f <= 0.002) { color = vec4(0.0); return; }
+  if (f <= 0.002) { color = under; return; }
   float grain = 0.90 + 0.20 * noise(p * 0.9);
   vec3 behind = pictureSoft(p, 3.4 * smoothstep(0.0, 0.5, f));
   vec3 c = behind * 0.80 + vec3(0.262, 0.305, 0.330) * grain * (0.45 + 0.55 * f);
   float a = min(1.0, f * 0.95);
-  color = vec4(c * a, a);
+  color = vec4(c * a, a) + under * (1.0 - a);
 }`;
 
 /** The strip rolls back over itself, and a large lit room is behind it. */

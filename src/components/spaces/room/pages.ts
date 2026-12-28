@@ -11,7 +11,7 @@ const near = (name: string): Surface => ({ picture: `/next/image/spaces/pages/on
 
 export const LOST: Record<Spot, { view: View; at: Corners; near: Surface }> = {
   carpet: { view: "kneel", at: [[0.7654, 0.6123], [0.8152, 0.6278], [0.8225, 0.6716], [0.766, 0.6517]], near: near("carpet") },
-  table: { view: "kneel", at: [[0.8769, 0.3664], [0.914, 0.3639], [0.9241, 0.3824], [0.8843, 0.3866]], near: near("table") },
+  table: { view: "kneel", at: [[0.8085, 0.3084], [0.8357, 0.3103], [0.8231, 0.361], [0.7966, 0.3576]], near: near("table") },
   ground: { view: "field", at: [[0.5215, 0.8423], [0.5588, 0.8512], [0.5289, 0.8734], [0.4898, 0.8631]], near: near("field") },
   snow: { view: "yard", at: [[0.6255, 0.8886], [0.6547, 0.8859], [0.6793, 0.8955], [0.6491, 0.8985]], near: near("snow") },
 };

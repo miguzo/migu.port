@@ -9,7 +9,7 @@ import { RoomSound } from "./room/sound";
 import { pageAt } from "./pages/deck";
 import { LostPages } from "./pages/lost-page";
 import { Closer, Ears, nearPage } from "./closer";
-import { atBottom, Guide, sideOf, type Sign, type Way } from "./guide";
+import { reach, atBottom, Guide, looking, type Sign, type Way } from "./guide";
 import styles from "./room/room.module.css";
 
 /**
@@ -41,7 +41,7 @@ const WAYS: Record<View, { to: Goal; x0: number; x1: number; y0: number; y1: num
 const BEFORE: Record<View, View> = { kneel: "kneel", window: "kneel", field: "kneel", yard: "field", pane: "yard" };
 /** Where the middle goes. Always on, it is the whole way to the building. */
 const AHEAD: Record<View, Goal | null> = { kneel: "window", window: "field", field: "cafeteria", yard: "kneel", pane: null };
-/** Turned round, one has the other in front of one. */
+/** What is behind one out there. Back is to turn round. */
 const ROUND_TO: Partial<Record<View, View>> = { field: "yard", yard: "field" };
 /** The pictures of each place, and the places one can go to from it. */
 const SLOTS: Record<View, Slot[]> = {
@@ -54,15 +54,22 @@ const SLOTS: Record<View, Slot[]> = {
 const NEXT: Record<View, View[]> = {
   kneel: ["window", "field"], window: ["kneel", "field"], field: ["kneel", "yard"], yard: ["kneel", "pane", "field"], pane: ["yard"],
 };
-/** A lost page under the hand. */
+/** A lost page under the hand: the sheet itself, a little larger than it is. */
 const lies = (view: View, u: number, v: number, more: number) =>
   (Object.keys(LOST) as Spot[]).find((spot) => {
     const { view: of, at } = LOST[spot];
     if (of !== view) return false;
-    const xs = at.map(([x]) => x);
-    const ys = at.map(([, y]) => y);
-    const pad = 0.008 + more;
-    return u > Math.min(...xs) - pad && u < Math.max(...xs) + pad && v > Math.min(...ys) - pad && v < Math.max(...ys) + pad;
+    const mx = at.reduce((sum, [x]) => sum + x, 0) / 4;
+    const my = at.reduce((sum, [, y]) => sum + y, 0) / 4;
+    const grown = at.map(([x, y]) => {
+      const far = Math.hypot(x - mx, y - my);
+      const k = 1 + (0.004 + more) / far;
+      return [mx + (x - mx) * k, my + (y - my) * k];
+    });
+    return grown.every(([x, y], i) => {
+      const [p, q] = grown[(i + 1) % 4];
+      return (p - x) * (v - y) - (q - y) * (u - x) > 0;
+    });
   }) ?? null;
 const isSpot = (goal: Goal): goal is Spot => goal in LOST;
 const VIEWS = Object.keys(WAYS) as View[];
@@ -77,8 +84,6 @@ const SHE = { after: 5, comes: 9, stays: 40, goes: 8 };
 /** On a phone: when one looks round at the door, for how long, and how far. Seconds. */
 const ROUND = { after: 4.5, stays: 5, to: 0.85 };
 
-/** How fast the visitor can lean, whole sway per second. */
-const LEAN_SPEED = 1.5;
 /** Fourteen breaths a minute. */
 const BREATH = (2 * Math.PI * 14) / 60;
 
@@ -184,8 +189,6 @@ export default function Room(props: SpaceProps) {
     let far = 0;
     let farFrom = 0;
     let atWindow = 0;
-    let lean = 0;
-    let leanTo = 0;
     let warm = 0;
     let day = 0;
     let over: Goal | null = null;
@@ -197,8 +200,6 @@ export default function Room(props: SpaceProps) {
 
     const lost = new LostPages(el, reduced);
     const closer = new Closer(el, cv, audio, ears, reduced);
-    /** How far clicks on the sides have turned the head. A mouse only leans. 1 is all the way to the left. */
-    let faced = 0;
 
     // ---------- PICTURES ----------
     const limit = setTimeout(() => { if (phase === "load") fail(); }, LOAD_LIMIT_MS);
@@ -299,41 +300,17 @@ export default function Room(props: SpaceProps) {
       if (Math.abs(px) < 0.6 && py > -0.5 && py < HUB_RATIO / 2 + 0.04) return "hub";
       return find(0.5 + px / KNEEL.w, (py + KNEEL.up) / KNEEL.h);
     };
-    /** Pixels there are to turn to, on each side. */
-    const spare = () => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      if (view !== "kneel") return (stand(vw, vh).w - vw) / 2;
-      const s = seat(vw, vh);
-      return Math.max(0, (KNEEL.w / 2) * s.hub - s.x) * (vw < vh * 0.85 ? 1 : 0.6);
-    };
-    const canTurn = (way: "left" | "right") =>
-      spare() > window.innerWidth * 0.05 && (way === "left" ? eye.tx < 0.93 : eye.tx > -0.93);
     const guide = new Guide(el);
-    const walk = (way: Way) => {
-      if (way === "back") back();
-      else if (way === "on") {
-        const goal = AHEAD[view];
-        if (goal) to(goal);
-      } else if (canTurn(way)) {
-        turned = true;
-        faced = clamp(eye.tx + (way === "left" ? 0.7 : -0.7), -1, 1);
-        eye.tx = faced;
-      } else {
-        const round = ROUND_TO[view];
-        if (round) to(round);
-      }
-    };
+    /** Out there one turns round, to what is behind. Elsewhere one goes where one was. */
+    const behind = (): Goal => ROUND_TO[view] ?? "back";
     const busy = () => phase !== "here" || !!cut || !!crossing || lost.isOpen;
     /** What a click does here, and what the cursor says of it. */
     const aim = (x: number, y: number, touch = false): { sign: Sign; goal: Goal | null } => {
-      const goal = under(x, y, touch);
+      const goal = atBottom(y, window.innerHeight) ? under(x, y, touch) : reach<Goal>(x, y, (u, v) => under(u, v, touch), isSpot);
       if (goal && isSpot(goal)) return { sign: "thing", goal };
-      const side = sideOf(x, window.innerWidth);
-      if (side && (ROUND_TO[view] || canTurn(side))) return { sign: side, goal: null };
-      // The miniature is where one came from.
-      if (goal === "hub") return { sign: "back", goal };
-      if (atBottom(y, window.innerHeight)) return { sign: "back", goal: "back" };
+      // The miniature is where one came from, and it is a thing one can take.
+      if (goal === "hub") return { sign: "thing", goal };
+      if (atBottom(y, window.innerHeight)) return { sign: "back", goal: behind() };
       const next = goal ?? AHEAD[view] ?? "back";
       return { sign: next === "back" ? "back" : "on", goal: next };
     };
@@ -350,8 +327,7 @@ export default function Room(props: SpaceProps) {
         over = busy() ? null : aim(e.clientX, e.clientY).goal;
         const spot = over && isSpot(over) ? over : null;
         closer.show(spot, () => nearPage(pageAt(`house ${spot}`)), { x: e.clientX, y: e.clientY });
-        leanTo = clamp((e.clientX / vw) * 2 - 1, -1, 1);
-        eye.tx = clamp(faced - leanTo * (faced ? 0.15 : 0.4), -1, 1);
+        eye.tx = -looking(e.clientX, vw);
         eye.ty = -((e.clientY / window.innerHeight) * 2 - 1) * 0.5;
       }
       if (!drag || e.pointerId !== drag.id) return;
@@ -359,10 +335,9 @@ export default function Room(props: SpaceProps) {
       const dy = e.clientY - drag.y;
       drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
       if (e.pointerType === "mouse") return;
-      // A finger turns the head, and the body goes with it.
+      // A finger turns the head. The body stays, and so does its shadow.
       eye.tx = clamp(drag.tx + dx / (vw * 0.45), -1, 1);
       eye.ty = clamp(drag.ty + dy / (window.innerHeight * 0.5), -1, 1);
-      leanTo = -eye.tx;
       if (drag.moved > 10) {
         over = null;
         turned = true;
@@ -375,17 +350,23 @@ export default function Room(props: SpaceProps) {
       const touch = e.pointerType !== "mouse";
       if (touch) over = null;
       if (!tap || busy()) return;
-      const { sign, goal } = aim(e.clientX, e.clientY, touch);
-      if (sign === "left" || sign === "right") walk(sign);
-      else if (goal) to(goal);
+      const { goal } = aim(e.clientX, e.clientY, touch);
+      if (goal) to(goal);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") { back(); return; }
-      const way = ({ ArrowLeft: "left", ArrowRight: "right", ArrowUp: "on", ArrowDown: "back" } as Record<string, Way>)[e.key];
-      if (!way || busy()) return;
+      const look = { ArrowLeft: 0.5, ArrowRight: -0.5 }[e.key];
+      const way = ({ ArrowUp: "on", ArrowDown: "back" } as Record<string, Way>)[e.key];
+      if ((!look && !way) || busy()) return;
       e.preventDefault();
-      walk(way);
+      if (look) {
+        turned = true;
+        eye.tx = clamp(eye.tx + look, -1, 1);
+        return;
+      }
+      const goal = way === "back" ? behind() : AHEAD[view];
+      if (goal) to(goal);
     };
 
     el.addEventListener("pointerdown", onDown);
@@ -434,7 +415,6 @@ export default function Room(props: SpaceProps) {
           eye.y = eye.ty = 0;
           eye.x = eye.tx = ahead(vw, vh);
           turned = false;
-          faced = 0;
         }
         if (cut.done && s > hold + open) cut = null;
       }
@@ -443,11 +423,7 @@ export default function Room(props: SpaceProps) {
       // Out of another place, or by the address: out of the black.
       else if (phase === "here" && from !== undefined && t < 400) light = t / 400;
 
-      // The body is heavier than the hand.
-      const want = clamp((leanTo - lean) * 4.5, -LEAN_SPEED, LEAN_SPEED);
-      lean += want * dt;
       const breath = Math.sin((now / 1000) * BREATH);
-      const sway = 0.035 * Math.sin(now / 2300) + 0.02 * Math.sin(now / 890);
       const follow = 1 - Math.exp(-dt * (drag ? 14 : vw < vh && !turned ? 0.7 : 1.8));
       eye.x += (eye.tx - eye.x) * follow;
       eye.y += (eye.ty - eye.y) * follow;
@@ -471,7 +447,6 @@ export default function Room(props: SpaceProps) {
       }
 
       const common = {
-        lean: clamp(lean + (reduced ? 0 : sway), -1, 1), breath: reduced ? 0 : breath,
         warm, day, she, light, far: warmFar, out: view === "field" && dark, time: reduced ? 0 : (now / 1000) % 3600,
       };
       if (view !== "kneel") {
