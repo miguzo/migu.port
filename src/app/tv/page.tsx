@@ -1,7 +1,9 @@
 "use client";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import { BackToMenu } from "@/components/BackToMenu";
+import { TvWindow } from "@/components/TvWindow";
 import { TV_SIZES } from "@/lib/player-config";
 
 /** Never hold the page black longer than this, even if the frame never loads. */
@@ -32,6 +34,9 @@ const GLYPH_HOLD_MS = 3600;
  * the top for the whole of it.
  */
 const HANDOVER_MS = 900;
+
+/** Going through the glass: the set comes nearer until there is only black. */
+const THROUGH_MS = 1900;
 
 /** The snow does not cut, it dissolves. */
 const SNOW_FADE_MS = 500;
@@ -164,6 +169,17 @@ export default function VideoPage() {
    * it — and it also means the visitor never sees YouTube's red play button.
    */
   const [on, setOn] = useState(false);
+  /** The visitor has touched the glass and is on the way in. */
+  const [through, setThrough] = useState(false);
+  /** Asked for less movement: it only gets dark. */
+  const [calm, setCalm] = useState(false);
+  const router = useRouter();
+  useEffect(() => { router.prefetch("/melody"); }, [router]);
+  useEffect(() => {
+    if (!through) return;
+    const t = setTimeout(() => router.push("/melody"), THROUGH_MS);
+    return () => clearTimeout(t);
+  }, [through, router]);
 
   /**
    * The player refuses postMessage commands unless the embed URL names the
@@ -692,9 +708,9 @@ export default function VideoPage() {
           position: "fixed",
           inset: 0,
           background: "black",
-          opacity: ready ? 0 : 1,
-          pointerEvents: "none",
-          transition: "opacity 0.6s ease",
+          opacity: ready && !through ? 0 : 1,
+          pointerEvents: through ? "auto" : "none",
+          transition: through ? `opacity 1.1s ease ${THROUGH_MS - 1200}ms` : "opacity 0.6s ease",
           zIndex: 900,
         }}
       />
@@ -726,6 +742,9 @@ export default function VideoPage() {
           height: "min(calc(100vw * 1.4), 1260px)",
           maxWidth: "900px",
           maxHeight: "1260px",
+          transform: through && !calm ? "scale(3.4)" : "none",
+          transformOrigin: "51% 47%",
+          transition: `transform ${THROUGH_MS}ms cubic-bezier(.55,0,.8,.6)`,
         }}
       >
         {/* === THE PICTURE === */}
@@ -768,10 +787,11 @@ export default function VideoPage() {
 
         {/* === THE DEAD SCREEN AND THE SNOW === */}
         {/* One layer, so black and noise dissolve into the picture together
-            rather than cutting. Never pressable: the play ball painted into
-            the frame is the way in. */}
+            rather than cutting. While no channel is on, the dead screen is a
+            window, and touching it goes through to Melody. The channels stay
+            with the play ball painted into the frame. */}
         {(!on || tuning || fading) && (
-          <div aria-hidden style={layer(80)}>
+          <div aria-hidden={on || tuning} style={layer(80, !on && !tuning)}>
             <div
               style={{
                 ...SCREEN,
@@ -781,6 +801,14 @@ export default function VideoPage() {
                 transition: `opacity ${SNOW_FADE_MS}ms ease`,
               }}
             >
+              {!on && !tuning && (
+                <TvWindow
+                  onEnter={() => {
+                    setCalm(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+                    setThrough(true);
+                  }}
+                />
+              )}
               {(tuning || fading) && (
                 <canvas
                   ref={staticCanvas}

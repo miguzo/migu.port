@@ -212,3 +212,60 @@ Everything else in them is CC0 1.0. No credit is required.
 | Field | Old snow | [Snow014](https://ambientcg.com/a/Snow014) | Lennart Demes, ambientCG |
 | Window | Dirt on the glass | [Smear004](https://ambientcg.com/a/Smear004), [SurfaceImperfections016](https://ambientcg.com/a/SurfaceImperfections016) | Lennart Demes, ambientCG |
 <!-- pictures:end -->
+
+## Melody
+
+Music: Emma Hensen. Video: Igor Dubreucq. The corridors, the house, the figures, the music and the voice come from the film.
+
+Everything below is CC0 1.0. No credit is required.
+
+Photographs in the wood and in the snow:
+
+| What | Asset | By |
+|---|---|---|
+| Trunks, ground | [Snowy Forest Path 01](https://polyhaven.com/a/snowy_forest_path_01), [Snowy Forest Path 02](https://polyhaven.com/a/snowy_forest_path_02) | Oliksiy Yakovlyev |
+| Ground | [Snowy Forest](https://polyhaven.com/a/snowy_forest) | Adrian Kubasa |
+| Branches | [Winter Orchard](https://polyhaven.com/a/winter_orchard) | Dimitrios Savva, Jarod Guest |
+
+Photographs of walls and floors, for the grain of the corridors:
+
+| Asset | By |
+|---|---|
+| [Anti Skid Tiles](https://polyhaven.com/a/anti_skid_tiles) | Amal Kumar |
+| [Ceiling Interior](https://polyhaven.com/a/ceiling_interior) | Dimitrios Savva |
+| [Concrete Floor Worn 001](https://polyhaven.com/a/concrete_floor_worn_001) | Dimitrios Savva, Rico Cilliers |
+| [Concrete Tiles](https://polyhaven.com/a/concrete_tiles) | Dimitrios Savva |
+| [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004) | Dario Barresi, Charlotte Baglioni |
+| [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) | Dario Barresi, Charlotte Baglioni |
+| [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008) | Dario Barresi, Charlotte Baglioni |
+| [Decrepit Wallpaper](https://polyhaven.com/a/decrepit_wallpaper) | Rob Tuytel |
+| [Distressed Painted Planks](https://polyhaven.com/a/distressed_painted_planks) | Rob Tuytel |
+| [Grey Plaster 02](https://polyhaven.com/a/grey_plaster_02) | Rob Tuytel |
+| [Hacked Concrete](https://polyhaven.com/a/hacked_concrete) | Dimitrios Savva |
+| [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel |
+| [Peeling Painted Wall](https://polyhaven.com/a/peeling_painted_wall) | Dimitrios Savva |
+| [Plaster Grey 04](https://polyhaven.com/a/plaster_grey_04) | Rob Tuytel |
+| [Plastered Wall 04](https://polyhaven.com/a/plastered_wall_04) | Rob Tuytel |
+| [Rough Plaster 03](https://polyhaven.com/a/rough_plaster_03) | Rob Tuytel |
+| [Rubber Tiles](https://polyhaven.com/a/rubber_tiles) | Amal Kumar |
+| [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02) | Rob Tuytel |
+| [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal) | Amal Kumar |
+| [Smooth Concrete Floor](https://polyhaven.com/a/smooth_concrete_floor) | Dimitrios Savva |
+| [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
+| [Square Tiles 03](https://polyhaven.com/a/square_tiles_03) | Charlotte Baglioni |
+| [White Plaster Rough 01](https://polyhaven.com/a/white_plaster_rough_01) | Rob Tuytel |
+| [White Plaster Rough 02](https://polyhaven.com/a/white_plaster_rough_02) | Rob Tuytel |
+| [Wood Floor Worn](https://polyhaven.com/a/wood_floor_worn) | Dimitrios Savva |
+| [Worn Mossy Plasterwall](https://polyhaven.com/a/worn_mossy_plasterwall) | Amal Kumar |
+| [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall) | Dimitrios Savva |
+| [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Dimitrios Savva |
+
+Steps, doors and water:
+
+| Sounds | By |
+|---|---|
+| [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney |
+| [Footsteps, grass, sand and stone](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi |
+| [Different steps](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds |
+| [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) | Corsica_S |
+| [40 water, splash and slime sounds](https://opengameart.org/content/40-cc0-water-splash-slime-sfx), [100 metal and wood sounds](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck |
