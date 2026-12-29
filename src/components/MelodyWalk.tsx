@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BackToMenu } from "@/components/BackToMenu";
 
 /** Where the walk ends: the same house, seen from the yard. */
 const YARD = "/hub?in=floor&v=room&at=yard";
@@ -135,7 +134,6 @@ export function MelodyWalk() {
         allow="autoplay"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, outline: "none", opacity: seen ? 1 : 0, transition: "opacity 1.6s ease" }}
       />
-      <BackToMenu />
     </main>
   );
 }

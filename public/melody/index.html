@@ -147,6 +147,8 @@ const SND=(()=>{const J={"files":["voice1-o","voice-o","corridor-o","dark-o","hu
    if(A?.state!=='running'){after?later(after,()=>api.say(l)):api.say(l);return c[1]}
    const r=b.sampleRate,k=Math.floor(c[0]*r),m=A.createBuffer(1,Math.floor(c[1]*r),r);m.getChannelData(0).set(b.getChannelData(0).subarray(k,k+m.length));const s=A.createBufferSource(),g=A.createGain();s.buffer=m;g.gain.value=J.level.voice;s.connect(g).connect(A.destination);s.start(A.currentTime+.05+after);api.n++;
    const me=Math.random()+1,on=()=>{busy=me;duck=under(c[1]);level();later(c[1]+.25,()=>{if(busy===me){busy=0;level()}})};after?later(after,on):on();return c[1]},
+  // how long she speaks, seconds
+  len(l){return J.at[String(l.film||'')]?.[1]||0},
   fx(n){api.d++;return play(n,/shut/.test(n)?.42:.34,{wet:1.1,spread:.06})},
   foot(v,k='snow'){if(k==='floor')k=fam[0]==='g'?'rubber':fam==='o'?'wood':k;else if(k==='water'&&fam==='o'){play('water',.05*v,{pan:walkKind?.1:-.1});k='wood'}walkKind=!walkKind;play(k,{floor:.23,water:.20,rubber:.26,wood:.24,snow:.19}[k]*(.45+.55*v),{pan:walkKind?.13:-.13,wet:k==='snow'?.5:.8})},
   // the end of the corridors: the air of the building goes, the music stays
@@ -304,9 +306,9 @@ const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a)),ss=(a,b,v)=>{const t=Math.max
 const said=new Set(),sub=document.querySelector('#sub'),ttl=document.querySelector('#title');let cur=null,at=0,quiet=0;
 const zone=(x,y)=>y>innerHeight*.80?'back':'on';
 const go=k=>{const n=S.stop+(k==='on'?1:-1),far=STOPS[S.stop]-S.z;if(!S.end&&(k==='on'?far>2.4:far<-2.4))return;if(n<0)return;if(S.end){if(k!=='on'&&!S.sent)lift();return}if(n>=STOPS.length){if(Math.abs(far)>1.5)return;S.want=1;return}S.want=0;S.stop=n};
-// One click, and it goes: the picture dims at once. What is being said, and the last sentence, go on over the crossing, from the page around, because this one is gone after a second.
+// One click, and it goes: the picture dims at once. What is being said, and what is left of the last chapter, go on over the crossing, from the page around, because this one is gone after a second.
 const around=()=>{try{return inside?parent.document:document}catch(e){return document}},hush=()=>around().querySelectorAll('.melody-sub').forEach(e=>e.remove());
-const leave=()=>{S.want=0;S.end=1;S.et=0;S.sent=0;hush();if(inside)SND.dark(0);const L=LINES[LINES.length-1];let t=0;if(cur){t=Math.max(0,(cur.voice||0)-at);carry(cur.text,0,cur===L?Math.max(1,cur.hold-at):Math.max(.3,t-.3));cur=null;sub.style.display='none';sub.className=''}if(!said.has(L)){said.add(L);t+=t?.35:.1;tell(L,t);carry(L.text,t,L.hold)}};
+const leave=()=>{S.want=0;S.end=1;S.et=0;S.sent=0;hush();if(inside)SND.dark(0);const L=LINES[LINES.length-1];let t=0;if(cur){t=Math.max(0,(cur.voice||0)-at);carry(cur.text,0,cur===L?Math.max(1,cur.hold-at):Math.max(.3,t-.3));cur=null;sub.style.display='none';sub.className=''}for(const l of LINES)if(l.at>8&&!said.has(l)){const d=l===L?l.hold:stay(l,1);said.add(l);t+=t?.35:.1;tell(l,t);carry(l.text,t,d);t+=d}};
 const tell=(l,after)=>SND.last?SND.last(l,after):SND.say(l);
 // a subtitle in the page around. No script runs it: its own animation shows and hides it
 const carry=(text,after,dur)=>{const d=around(),c=getComputedStyle(sub),e=d.createElement('div'),y=d.createElement('style'),T=after+dur+.7,k=v=>(v/T*100).toFixed(2)+'%',id='melody'+Math.random().toString(36).slice(2,8);e.className='melody-sub';e.textContent=text;
@@ -317,7 +319,7 @@ const inside=parent!==window,lift=()=>{hush();S.end=0;S.sent=0;SND.dark(.9)};
 const ending=dt=>{S.et+=dt;if(inside&&!S.sent&&S.et>.7){S.sent=1;parent.postMessage('melody:end',location.origin)}if(S.et>(inside?20:6.5))lift()};
 window.melodyLast=()=>{draw();return cv.toDataURL('image/jpeg',.92)};
 // Over the sill of the last corridor. The wood was seen through it from the same eyes, so nothing jumps, and one goes on to the first stop. What the corridors had left to say is said here first.
-const fromMaze=()=>{MODE='wood';const m=MAZE.M||{},o=m.end;S.stop=0;S.z=STOPS[0]-3.1;S.v=o?Math.abs(m.v):.55;S.dk=o?m.dk:1;S.yo=Math.PI;S.yaw=o?wrapA(S.yaw-Math.PI):0;S.head=0;if(o&&m.cur){cur=m.cur;at=m.at;m.cur=null}else sub.className='';if(o)LINES.unshift(...SAY.slice(Math.max(m.line,SAY.length-3)).map(l=>({...l,at:-1})));SND.scene('music');
+const fromMaze=()=>{MODE='wood';const m=MAZE.M||{},o=m.end;S.stop=0;S.z=STOPS[0]-3.1;S.v=o?Math.abs(m.v):.55;S.dk=o?m.dk:1;S.yo=Math.PI;S.yaw=o?wrapA(S.yaw-Math.PI):0;S.head=0;if(o&&m.cur){cur=m.cur;at=m.at;m.cur=null}else sub.className='';if(o)LINES.unshift(...SAY.slice(m.line).map(l=>({...l,at:-1})));SND.scene('music');
  // nobody comes back: the corridors leave the card
  setTimeout(()=>{for(const n in tex)if(n.startsWith('m_')){gl.deleteTexture(tex[n].t);delete tex[n]}},9000)};
 addEventListener('pointermove',e=>{S.mx=e.clientX/innerWidth*2-1;S.my=e.clientY/innerHeight*2-1;document.body.dataset.go=go2(e)});
@@ -325,10 +327,12 @@ const go2=e=>{const k=zone(e.clientX,e.clientY);return MODE==='maze'&&k==='on'&&
 let down=null;addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY,S.mx,performance.now()]});
 addEventListener('pointerup',e=>{if(!down)return;const m=Math.hypot(e.clientX-down[0],e.clientY-down[1]);if(m<12){SND.start();MODE==='maze'?MAZE.click(zone(e.clientX,e.clientY),e.clientX):go(zone(e.clientX,e.clientY));if(e.pointerType==='touch'&&MODE==='wood')S.mx=S.my=0}down=null});addEventListener('pointercancel',()=>down=null);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&parent!==window)return parent.postMessage('melody:out',location.origin);SND.start();const K=e.key,up=['ArrowUp','w','z',' ','Enter'].includes(K),dn=['ArrowDown','s'].includes(K);if(MODE==='maze'){if(up)MAZE.click('on',(S.mx+1)/2*innerWidth);if(dn)MAZE.click('back',0);if(K==='ArrowLeft'||K==='ArrowRight'){S.mx=K==='ArrowLeft'?-.85:.85;MAZE.click('on',(S.mx+1)/2*innerWidth);setTimeout(()=>S.mx=0,900)}return}if(up)go('on');if(dn)go('back')});
-// A sentence waits for its stop. Who goes on without waiting hears it on the way, in the order of the film; before the house those of the wood are over.
+// A sentence waits for its stop, and then it comes wherever one is: the text of a chapter goes on while one walks, and the next chapter waits for its end. Who is ahead of the text hears it closer together, never less of it.
+const stay=(l,late)=>late?Math.min(l.hold,Math.max(2.2,SND.len(l)+.6)):l.hold;
 const words=dt=>{let here=-1;for(let i=0;i<STOPS.length;i++)if(S.z>STOPS[i]-(i===S.stop?1.2:.2))here=i;if(S.end)return;if(S.want&&Math.abs(STOPS[S.stop]-S.z)<.9)return leave();
- if(cur){at+=dt;if(at>cur.hold){cur=null;at=0;sub.className='';ttl.className=''}return}
- const l=LINES.find(l=>l.at<=here&&!said.has(l)&&(S.z<51||l.at>8));if(!l){quiet=0;return}quiet+=dt;if(quiet<l.wait)return;quiet=0;at=0;cur=l;said.add(l);sub.textContent=l.text;sub.style.display='';sub.className='on'+(l.title?' big':'');if(l.title){ttl.textContent=l.title;ttl.className='on'}if(l.cue)S[l.cue]=1;l.voice?tell(l,0):SND.say(l)};
+ const late=l=>S.stop>Math.max(0,l.at)||here>l.at&&l.at>=0;
+ if(cur){at+=dt;if(at>stay(cur,late(cur))){cur=null;at=0;sub.className='';ttl.className=''}return}
+ const l=LINES.find(l=>l.at<=here&&!said.has(l));if(!l){quiet=0;return}quiet+=dt;if(quiet<(late(l)?Math.min(l.wait,.35):l.wait))return;quiet=0;at=0;cur=l;said.add(l);sub.textContent=l.text;sub.style.display='';sub.className='on'+(l.title?' big':'');if(l.title){ttl.textContent=l.title;ttl.className='on'}if(l.cue)S[l.cue]=1;l.voice?tell(l,0):SND.say(l)};
 let shadow=0;
 const step=dt=>{S.t+=dt;const late=S.z>32.9,sl=late?(px(S.z+.1)-px(S.z-.1))*5:0,top=late?1.25/Math.hypot(1,sl):1.25;
  S.du=ss(37,58,S.z);S.hub=ss(48,62.6,S.z);S.k=ss(44,62.7,S.z);
@@ -418,16 +422,16 @@ const X1={rooms:{
   am:[.052,.070,.062],bias:[-.35,0],fg:[.002,.014,.010],rg:26,
   strips:[{t:'h_band',s:['x0','x1','z0','z1'],y:0,h:.24,d:.02,top:.5},{t:'h_orn',s:['z0','z1'],y:2.95,h:.25,d:.05,top:.4}]},
  n:{r:[15,11.1,17.2,17.2],h:2.5,w:['n_1','n_2'],n:0,f:['n_f'],c:['n_c'],
-  l:[{p:[16.1,2.48,13.2],d:'x',L:.95,i:0.8,e:5,k:'panel',w:0.34,cut:9,far:0.5},{p:[16.1,2.48,15.75],d:'x',L:.95,i:0.6,e:5,k:'panel',w:0.24,cut:9,far:0.6},{p:[16.1,2.48,16.6],d:'x',L:.95,i:0.2,k:'panel',w:0.2,cut:9,far:0.6},{p:[16.1,1.2,13.2],d:'z',L:2.8,i:9,k:'none',cut:9,far:0.45,c:[1,.95,.66]},{p:[16.1,1.3,14.9],d:'x',L:1.2,i:5.5,k:'none',cut:9,far:.6,c:[1,.95,.66]}],
+  l:[{p:[16.1,2.48,13.2],d:'x',L:.95,i:0.8,e:5,k:'panel',w:0.34,cut:9,far:0.5},{p:[16.1,2.48,12.0],d:'x',L:.95,i:0.8,e:5,k:'panel',w:0.30,cut:9,far:0.6},{p:[16.1,2.48,15.6],d:'x',L:.95,i:0.5,e:5,k:'panel',w:0.24,cut:9,far:0.6},{p:[16.1,1.2,13.2],d:'z',L:2.8,i:11,k:'none',cut:9,far:0.40,c:[1,.95,.66]},{p:[16.1,1.3,14.9],d:'x',L:1.2,i:11,k:'none',cut:9,far:.5,c:[1,.95,.66]}],
   niche:[{s:'z1',at:16.1,w:1.05,y0:0,y1:2.15,d:.3,t:'n_c',jt:'n_1',dark:.03}],
-  am:[.050,.048,.030],fg:[.004,.002,.002],rg:7.5,wet:1,wc:[.024,.050,.036],wr:.9,
+  am:[.080,.076,.046],fg:[.004,.002,.002],rg:7.5,wet:1,wc:[.0030,.0062,.0044],wr:1.05,
   strips:[{t:'n_kerb',s:['x0','x1'],y:0,h:.30,d:.10,top:.2,gl:.5}]},
  nw:{r:[-1.2,15,14.8,17.2],h:2.5,w:['n_3','n_4'],ws:{z1:['n_4','n_3']},n:0,f:['n_f'],c:['n_c'],
-  l:[{p:[11.0,1.8,15.12],d:'x',L:1.0,i:7,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[9.4,2.48,16.1],d:'x',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[5.3,1.7,16.88],d:'x',L:1.0,i:8,k:'none',c:[.90,.95,1],cut:9,far:0.35},{p:[3.6,2.48,16.1],d:'x',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[2.2,1.9,15.12],d:'x',L:1.0,i:7,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[7.6,1.4,16.1],d:'x',L:2.4,i:2.6,k:'none',c:[.90,.95,1],cut:9,far:0.4}],
-  bu:.05,am:[.050,.049,.044],fg:[.004,.003,.003],rg:11,wet:.35,wc:[.010,.012,.008],wr:.7},
+  l:[{p:[11.0,1.8,15.12],d:'x',L:1.0,i:12,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[9.4,2.48,16.1],d:'x',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[5.3,1.7,16.88],d:'x',L:1.0,i:13,k:'none',c:[.90,.95,1],cut:9,far:0.35},{p:[3.6,2.48,16.1],d:'x',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[2.2,1.9,15.12],d:'x',L:1.0,i:12,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[7.6,1.4,16.1],d:'x',L:2.4,i:2.6,k:'none',c:[.90,.95,1],cut:9,far:0.4}],
+  bu:.05,am:[.078,.076,.067],fg:[.004,.003,.003],rg:11,wet:.35,wc:[.010,.012,.008],wr:.7},
  w:{r:[-1.2,9.2,1.2,14.8],h:2.5,w:['n_3','n_4'],ws:{x1:['n_4','n_3']},n:0,f:['n_f'],c:['n_c'],
-  l:[{p:[0,2.48,13.3],d:'z',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[0.88,1.7,12.3],d:'z',L:1.0,i:8,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[-0.1,1.4,10.5],d:'z',L:1.6,i:2.4,k:'none',c:[.90,.95,1],cut:9,far:0.4}],
-  bu:.05,am:[.050,.049,.044],fg:[.004,.003,.003],rg:10,wet:.25,wc:[.010,.012,.008],wr:.7},
+  l:[{p:[0,2.48,13.3],d:'z',L:.34,i:.9,k:'panel',w:.8,cut:9,far:.35},{p:[0.88,1.7,12.3],d:'z',L:1.0,i:12,k:'none',c:[.90,.95,1],cut:9,far:0.4},{p:[-0.1,1.4,10.5],d:'z',L:1.6,i:2.4,k:'none',c:[.90,.95,1],cut:9,far:0.4}],
+  bu:.05,am:[.078,.076,.067],fg:[.004,.003,.003],rg:10,wet:.25,wc:[.010,.012,.008],wr:.7},
 },mat:{a:['a_m',2,.5,.11],a_c:['h_m',1.5,.5,.05],a_f:['a_m',2,.5,.10],h:['h_m',1.5,.45,.06],h_c:['h_m',1.5,.5,.06],h_f:['h_m',1.5,.5,.10],n:['n_m',2,.55,.12],a_door:0,a_dark:0,a_plate:0,h_band:0,h_orn:0,n_kerb:0},
 holes:[{x:18.7,z:7.9,ax:'x',w:1.1,h:1.78},{x:16.1,z:11,ax:'z',w:1.1,h:2.1,leaf:'a_dark'},{x:16.1,z:4.8,ax:'z',w:1.1,h:2.1,leaf:'a_dark'},{x:-.36,z:9.1,ax:'z',w:1.1,h:2.1,leaf:'a_door'},{x:14.9,z:16.1,ax:'x',w:1.2,h:2.05},{x:17.3,z:16.1,ax:'x',w:1.2,h:2.05,leaf:'a_dark'},{x:0,z:14.9,ax:'z',w:1.3,h:2.1}]};
 
@@ -446,12 +450,12 @@ return{rooms:{
   strips:[{t:'o_rail',s:['z0','z1'],y:0,h:.19,d:.19,top:1.6,gl:.8}]},
  // 21: no lamp anywhere, the top of the walls burns a little red
  e:{r:[24.8,9.2,27,17.2],h:2.6,w:['e_1','e_2'],ws:{x1:['e_1','e_3'],x0:['e_2','e_1']},f:['e_f'],c:['e_c'],n:.1,
-  bias:[.18,0],bu:.03,cg:[.50,.62,.62],l:[{p:[24.95,2.52,12.4],d:'z',L:5.6,i:.75,k:'none',c:[1,.66,.67],cut:9,far:.12},{p:[26.85,2.52,12.2],d:'z',L:5.2,i:.6,k:'none',c:[1,.66,.67],cut:9,far:.12}],
-  am:[.27,.315,.29],fg:[.012,.017,.015],rg:10,nofl:1,strips:[{t:'e_3',s:['x0','x1','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.75}],...win([['x1',10.7,1,.42],['x1',13.2,2,.36],['x1',15.7,1,.42],['x0',11.4,2,.36],['x0',13.9,1,.42]])},
+  bias:[.18,0],bu:.03,cg:[.50,.62,.62],l:[{p:[24.95,2.52,12.4],d:'z',L:5.6,i:2.1,k:'none',c:[1,.62,.64],cut:9,far:.12},{p:[26.85,2.52,12.2],d:'z',L:5.2,i:1.8,k:'none',c:[1,.62,.64],cut:9,far:.12}],
+  am:[.34,.385,.355],fg:[.012,.017,.015],rg:10,nofl:1,strips:[{t:'e_3',s:['x0','x1','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.75}],...win([['x1',10.7,1,.42],['x1',13.2,2,.36],['x1',15.7,1,.42],['x0',11.4,2,.36],['x0',13.9,1,.42]])},
  // 19: the same, colder, the end white
  en:{r:[17.4,15,24.6,17.2],h:2.6,w:['e_2','e_1'],ws:{z1:['e_1','e_2'],z0:['e_3','e_1']},f:['e_f'],c:['e_c'],n:.1,wet:.55,wc:[.03,.05,.05],
-  bias:[0,.18],bu:.2,cg:[.62,.85,.85],l:[{p:[21.6,2.42,15.32],d:'x',L:3.6,i:1.5,k:'none',c:[1,.90,.90],cut:9,far:.12},{p:[22,2.42,16.88],d:'x',L:2.8,i:.5,k:'none',c:[1,.90,.90],cut:9,far:.12}],
-  am:[.18,.225,.24],fg:[.012,.018,.019],rg:10,nofl:1,strips:[{t:'e_3',s:['z0','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.4}],...(w=>({...w,props:[...w.props,...[17.5,24.52].map(x=>({t:'o_rail',s:'f',at:[x,16.1],w:2.2,h:.26,turn:Math.PI/2,gl:.45}))]}))(win([['z1',19.4,2,.36],['z1',21.9,1,.42],['z0',20.6,1,.42],['z0',23.1,2,.36]]))},
+  bias:[0,.18],bu:.2,cg:[.62,.85,.85],l:[{p:[19.0,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.1,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[19.0,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.1,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[21.1,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.3,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[21.1,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.3,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[23.2,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.7,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[23.2,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.7,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]}],
+  am:[.17,.225,.25],fg:[.012,.018,.019],rg:10,nofl:1,strips:[{t:'e_3',s:['z0','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.4}],...(w=>({...w,props:[...w.props,...[17.5,24.52].map(x=>({t:'o_rail',s:'f',at:[x,16.1],w:2.2,h:.26,turn:Math.PI/2,gl:.45}))]}))(win([['z1',19.4,2,.36],['z1',21.9,1,.42],['z0',20.6,1,.42],['z0',23.1,2,.36]]))},
  g1:g(6.6,-1.4,2.3,{ws:{x0:['g_1','g_2'],x1:['g_4','g_1','g_3'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
  g2:g(-1.6,-9.4,2.1,{ws:{x0:['g_3','g_1','g_4'],x1:['g_1','g_2'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
  g3:g(-9.6,-17.4,2.1,{ws:{x0:['g_1','g_4'],x1:['g_2','g_1','g_3'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
@@ -464,7 +468,7 @@ const X3={rooms:{
  s:{r:[15,-16.1,24.6,-13.9],h:2.4,rl:1,bu:.03,w:['s_1','s_2','s_3'],f:['s_f'],c:['s_c'],l:[{p:[19.2,2.2,-14.12],d:'x',L:1.1,i:9,k:'none',cut:9,far:.75,c:[1.2,1,.9]},{p:[16.1,1.2,-16.05],d:'x',L:1.2,i:2.4,k:'none',cut:9,far:.6,c:[1,.86,.66]},{p:[16.1,1.4,-13.95],d:'x',L:1.1,i:2.0,k:'none',cut:9,far:.6,c:[.95,.97,1]}],am:[.026,.035,.045],bias:[0,-.6],fg:[.001,.002,.003],rg:9,mix:['s_2'],n:.25,props:[{t:'s_box1',s:'z1',at:21.6,y:1.86,w:.28,h:.24,d:.14},{t:'s_box2',s:'z1',at:20.9,y:1.95,w:.2,h:.23,d:.12},{t:'s_box3',s:'z0',at:18.3,y:1.9,w:.24,h:.24,d:.14}]},
  k:{r:[15,-13.7,17.2,-3.4],h:2.4,bu:.03,w:['k_1','k_2','k_3'],f:['k_f'],c:['k_c'],l:[{p:[16.3,3.6,-12],d:'z',L:2.6,i:26,k:'none',cut:-.3,far:.35,c:[1,.99,1]}],am:[.035,.035,.036],bias:[.55,0],fg:[.002,.002,.002],rg:6.5,props:[{t:'k_steps',s:'f',at:[15.95,-9.7],w:.8,h:2.6,gl:.06},{t:'k_steps',s:'f',at:[15.95,-9.7],w:.8,h:2.6,gl:.06},{t:'k_steps',s:'f',at:[15.95,-9.7],w:.8,h:2.6,gl:.06},{t:'k_steps',s:'f',at:[15.95,-9.7],w:.8,h:2.6,gl:.06},{t:'k_grid',s:'x1',at:-4.55,y:.12,w:2,h:2.2,d:.012,gl:1}]},
  ks:{r:[15,-3.2,17.2,4.7],h:2.5,bu:.03,w:['k_s1','k_s2','k_s3'],f:['k_sf'],c:['k_sc'],l:[{p:[17.15,2.46,-1.85],d:'z',L:2.0,b:2.0,i:7,k:'slit',w:.07,cut:9,c:[.96,.97,.98]},{p:[17.15,2.46,0.85],d:'z',L:2.3,b:2.3,i:7,k:'slit',w:.07,cut:9,c:[.96,.97,.98]},{p:[17.15,2.46,3.45],d:'z',L:1.9,b:1.9,i:7,k:'slit',w:.07,cut:9,c:[.96,.97,.98]},{p:[15.95,2.46,4.62],d:'x',L:1.7,b:1.7,i:2.6,k:'slit',w:.07,cut:9,c:[.96,.97,.98]},{p:[16.2,4.2,.9],d:'z',L:5.6,i:12,k:'none',cut:-2.2,far:0,c:[.97,.97,.98]}],am:[.036,.039,.043],fg:[.004,.004,.005],rg:15,wet:.09,wc:[.012,.012,.015],wr:.9,bias:[-.93,0],strips:[{t:'k_s2',s:['x1'],y:0,h:.17,d:.26,top:1}],niche:[{s:'x1',at:3.1,w:.07,y0:1.52,y1:1.6,d:.3,t:'k_s3',dark:0}]},
- kw:{r:[1.4,-3.2,14.8,-1],h:2.5,bu:.03,w:['k_s2','k_s1','k_s3'],f:['k_sf'],c:['k_sc'],l:[{p:[13.2,2.46,-1.085],d:'x',L:2.4,b:2.4,i:6,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[10.2,2.46,-1.085],d:'x',L:2.3,b:2.3,i:6,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[7.3,2.46,-1.085],d:'x',L:2.5,b:2.5,i:6,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[4.5,2.46,-1.085],d:'x',L:1.7,b:1.7,i:6,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[2.4,2.46,-1.085],d:'x',L:1.3,b:1.3,i:6,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[8.4,4.2,-2.0],d:'x',L:11,i:9,k:'none',cut:-2.2,far:0,c:[.97,.97,.98]}],am:[.036,.039,.043],fg:[.004,.004,.005],rg:15,wet:.09,wc:[.012,.012,.015],wr:.9,bias:[0,-.93],strips:[{t:'k_s2',s:['z1'],y:0,h:.17,d:.26,top:1}]},
+ kw:{r:[1.4,-3.2,14.8,-1],h:2.5,bu:.03,w:['k_s2','k_s1','k_s3'],f:['k_sf'],c:['k_sc'],l:[{p:[13.2,2.46,-1.085],d:'x',L:2.4,b:2.4,i:9,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[10.2,2.46,-1.085],d:'x',L:2.3,b:2.3,i:9,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[7.3,2.46,-1.085],d:'x',L:2.5,b:2.5,i:9,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[4.5,2.46,-1.085],d:'x',L:1.7,b:1.7,i:9,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[2.4,2.46,-1.085],d:'x',L:1.3,b:1.3,i:9,k:'slit',w:.17,cut:9,c:[.96,.97,.98]},{p:[8.4,4.2,-2.0],d:'x',L:11,i:15,k:'none',cut:-2.2,far:0,c:[.97,.97,.98]}],am:[.060,.064,.070],fg:[.004,.004,.005],rg:15,wet:.09,wc:[.012,.012,.015],wr:.9,bias:[0,-.93],strips:[{t:'k_s2',s:['z1'],y:0,h:.17,d:.26,top:1}]},
  c:{r:[15,-24,17.2,-16.3],h:2.4,rl:1,bu:.12,w:['c_1','c_2','c_3'],f:['c_f'],c:['c_c'],l:[{p:[15.2,1.72,-19.4],d:'z',L:.12,i:12,k:'none',c:[1,.88,.66],cut:9,far:.28},{p:[16.1,1.15,-24.15],d:'x',L:1.3,i:2.6,k:'none',c:[.90,.97,1.06],cut:9,far:.55}],am:[.205,.160,.104],bias:[0,0],fg:[.004,.0025,.001],rg:11,props:[{t:'c_lamp',s:'x0',at:-19.4,y:1.52,w:.4,h:.4,d:.05,gl:3},{t:'c_pipe',s:'x1',at:-20.6,y:1.9,w:1,h:.15,d:.05}]},
 },mat:{k_s1:['a_m',2,.9,.045],k_s2:['a_m',2,.9,.045],k_s3:['a_m',2,.9,.045],k_sc:['a_m',2,.7,.05],k_sf:['a_m',2,.7,.10],s:['f_pit',1,1,.35],k:['a_m',2,.9,.08],c:['f_pit',1,1,.3],s_box1:0,s_box2:0,s_box3:0,k_grid:0,k_steps:0,c_lamp:0,c_pipe:0},
 holes:[{x:24.7,z:-15,ax:'x',w:1.15,h:2.1},{x:16.1,z:-13.8,ax:'z',w:1.2,h:2.1},{x:16.1,z:-16.2,ax:'z',w:1.3,h:2.1},{x:16.1,z:-3.3,ax:'z',w:1.2,h:2.1},{x:14.9,z:-2.1,ax:'x',w:1.2,h:2.1},{x:1.3,z:-2.1,ax:'x',w:1.2,h:2.1}]};
@@ -484,15 +488,15 @@ const PT={s0:[0,0,'s'],a0:[0,5.6,'a'],J0:[0,7.9],a1:[2.1,7.9,'a'],a2:[0,10.9,'a'
  d2:[25.9,5.6,'a'],e1:[25.85,2.6,'s'],e2:[25.8,-4.6,'s'],e3:[25.9,-12.6,'s'],k3:[25.9,-15],m5:[21.8,-15,'s'],f2:[18.2,-15,'a'],J4:[16.1,-15],h1:[16.1,-12.9,'a'],h2:[16.1,-17.1,'a'],m6:[16.1,-8.6,'s'],
  i1:[16.1,-4.1,'a'],J5:[16.1,-2.1],i2:[14.2,-2.1,'a'],i3:[16.1,.2,'a'],m7:[8.2,-2.1,'s'],k4:[0,-2.1],m8:[16.1,-20.8,'s'],out:[16.1,-26,'s']};
 const WAYS=['s0 a0 J0 a1 m1 b1 H b4 m4 d1 J2 d2 e1 e2 e3 k3 m5 f2 J4 h2 m8 out','H bN c1 J1 c2 m2 k1 a2 J0','J1 c3 m3 k2 d3 J2','J4 h1 m6 i1 J5 i3 bS H','J5 i2 m7 k4 s0'];
-// The poem keeps its order, not the building. in: the rooms where the line may come. "I remember many houses." is said before the house, at the end of the forest.
+// The poem keeps its order, not the building. in: the line may come once one of these rooms was seen, and then wherever one is. Nothing is left out: what is not said yet goes on outside (main.js, fromMaze). "I remember many houses." is said before the house, at the end of the forest.
 const SAY=[
  {film:'m0146',text:'My nightmares have always the same color.',wait:1.6,hold:2.9,dark:1},
  {film:'m0149',text:'Pale, greyish, damp and coarse.',wait:.9,hold:4.3},
  {film:'m0157',text:'A maze made of diseases I have no control over.',wait:.6,hold:3.9,in:'h n nw w o e en k ks kw g1 g2 g3 s c'},
  {film:'m0201',text:'I was always scared and daring, even if it felt unrealistic.',wait:1.2,hold:5.4,in:'g1 g2 g3 s c'},
- {film:'m0217',text:'I happen to have lived,',wait:1.4,hold:3.6,in:'s k ks c'},
- {film:'m0221',text:'several different lives, I guess.',wait:.3,hold:3.1,in:'s k ks c'},
- {film:'m0224',text:'It could not fit in a single body.',wait:.4,hold:3,in:'s k ks c'},
+ {film:'m0217',text:'I happen to have lived,',wait:1.4,hold:3.6,in:'g3 s k ks c'},
+ {film:'m0221',text:'several different lives, I guess.',wait:.3,hold:3.1,in:'g3 s k ks c'},
+ {film:'m0224',text:'It could not fit in a single body.',wait:.4,hold:3,in:'g3 s k ks c'},
  {film:'m0230',text:'And all my emotions',wait:1.4,hold:3,in:'wood'},
  {film:'m0233',text:'are intertwined like a giant storm',wait:.1,hold:3.4,in:'wood'},
 ];
@@ -630,7 +634,7 @@ const click=(k,x)=>{if(M.end||M.line<1&&M.t<2.4)return;const mx=x/innerWidth*2-1
  const e=pick(mx,fx());if(e)setR(e)};
 const way=x=>{if(M.route&&M.s<M.route.len-1.1)return'on';const e=pick(x/innerWidth*2-1,fx());if(!e)return'on';return e.an>.5?'right':e.an<-.5?'left':'on'};
 const roomAt=(x,z)=>{for(const k in ROOMS){const r=ROOMS[k].r;if(x>r[0]-.1&&x<r[2]+.1&&z>r[1]-.1&&z<r[3]+.1)return k}},here=()=>roomAt(M.x,M.z)||M.room;
-const talk=dt=>{if(M.cur){M.at+=dt;if(M.at>M.cur.hold){M.cur=null;M.q=0;sub.className=''}return}const l=SAY[M.line];if(!l||l.in==='wood')return;if(l.in&&!l.in.split(' ').includes(M.room)||l.z&&M.z>l.z){M.q=0;return}M.q+=dt;if(M.q<l.wait)return;M.q=0;M.at=0;M.cur=l;M.line++;sub.textContent=l.text;sub.className='on';SND.say(l)};
+const talk=dt=>{const next=SAY[M.line],was=l=>!l.in||l.in.split(' ').some(k=>M.seen[k]);if(M.cur){M.at+=dt;if(M.at>stay(M.cur,next&&next.in!==M.cur.in&&was(next))){M.cur=null;M.q=0;sub.className=''}return}const l=next;if(!l||l.in==='wood')return;if(!was(l)){M.q=0;return}M.q+=dt;if(M.q<l.wait)return;M.q=0;M.at=0;M.cur=l;M.line++;sub.textContent=l.text;sub.className='on';SND.say(l)};
 const step=dt=>{M.t+=dt;S.t+=dt;const r=M.route;let head=M.yaw;
  if(r&&!M.end){const d=M.to-M.s;let mx=1.45;for(const o of leaves.hs)if(o.want&&o.an<.75&&Math.hypot(o.x-M.x,o.z-M.z)<1.5)mx=.10;{const g=on(r,M.s+Math.sign(d)*1.3),k=roomAt(g[0],g[1]);if(k&&!ready[k]||!M.wood&&g[1]<OUT.z+1)mx=0}const want=Math.sign(d)*Math.min(mx,Math.abs(d)*1.15+.03);M.v+=(want-M.v)*Math.min(1,dt*2.4);if(Math.abs(d)<.012&&Math.abs(M.v)<.07){M.s=M.to;M.v=0}else M.s+=M.v*dt;
   const p=on(r,M.s);M.x=p[0];M.z=p[1];const a=on(r,Math.min(r.len,M.s+(innerWidth<innerHeight?.95:.6))),b=on(r,Math.max(0,M.s-.15));head=M.s>r.len-.6?on(r,r.len)[2]:Math.atan2(a[0]-b[0],a[1]-b[1])}
@@ -694,5 +698,5 @@ const names=k=>[...new Set((k?[k]:order).flatMap(pieces))].map(n=>'m_'+n);
 const ready={},got=k=>{gl.activeTexture(gl.TEXTURE0);for(const n of names(k))if(/[a-z][LH]$/.test(n)&&tex[n]){gl.bindTexture(gl.TEXTURE_2D,tex[n].t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT)}ready[k]=1};
 const init=f=>{done=f;P=mk(vs,fs);for(const k of order)if(!ready[k]&&names(k).every(n=>tex[n]))got(k);grid();build();leaves.hs=HOLES.filter(o=>o.leaf)};
 const wood=[...new Set(Object.values(ROOMS).flatMap(R=>(R.cards||[]).map(c=>c.t)))];
-return{M,init,names,order,got,ready,step,draw,click,way,options,wood,ROOMS,put(c,p,l=9){M.c=c;M.p=p;M.hist=[];M.route=null;const r=curve([p,c]);M.route={...r,e:0};M.s=M.to=r.len;M.line=l;M.dk=1;M.v=0;M.end=0;const q=on(r,r.len);M.x=q[0];M.z=q[1];M.yaw=q[2];M.hist=[{p,c:p,route:null}]}}})();
+return{M,init,names,order,got,ready,step,draw,click,way,options,wood,ROOMS,put(c,p,l=9){M.c=c;M.p=p;M.hist=[];M.route=null;const r=curve([p,c]);M.route={...r,e:0};M.s=M.to=r.len;M.line=l;M.dk=1;M.v=0;M.end=0;const q=on(r,r.len);M.x=q[0];M.z=q[1];M.yaw=q[2];M.hist=[{p:adj[p].find(q=>q!==c)||c,c:p,route:null}]}}})();
 </script></body></html>
