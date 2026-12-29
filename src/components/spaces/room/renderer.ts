@@ -38,12 +38,12 @@ export type Look = {
   warm: number;
   /** 0 to 1, a little more day in the panes. */
   day: number;
-  /** 0 to 1, how much of her there is. */
-  she: number;
   /** 0 to 1, the light of the place one is about to go to. */
   far: number;
   /** The lamps across the field are out. */
   out: boolean;
+  /** The small window beside the door of the house is lit: its room is open. */
+  lit: boolean;
   /** 0 is black. */
   light: number;
   time: number;
@@ -53,7 +53,7 @@ export type Look = {
 const SCENE = `${HEAD}
 uniform sampler2D uHub,uNight,uLamp,uBody,uMask;
 uniform vec2 uRes; uniform vec3 uView;
-uniform float uDpr,uKneel,uReveal,uStep,uWarm,uDay,uShe,uTime,uOpen,uFar,uOut; uniform vec2 uHead;
+uniform float uDpr,uKneel,uReveal,uStep,uWarm,uDay,uTime,uOpen,uFar,uOut,uLit; uniform vec2 uHead;
 const vec3 PAGE=vec3(0.00972,0.00972,0.01096);
 float body(vec2 uv,float i){
   vec2 c=vec2(mod(i,3.),floor(i/3.)),q=clamp(uv,vec2(.003),vec2(.997));
@@ -93,10 +93,16 @@ void main(){
   if(uOpen>.5){ vec2 q=uv; uv=q-uHead*texture(uMask,q).b; uv=q-uHead*texture(uMask,uv).b; }
   vec3 mask=texture(uMask,uv).rgb; float air=max(mask.r,uOpen);
   vec3 night=texture(uNight,uv).rgb;
-  float her=clamp(mask.g*1.35,0.,1.)*uShe*(1.-uOpen);
-  night=mix(night,vec3(.017,.020,.021)+.02*night,her*.94);
+  // The small window of the yard, for who has been through the maze: pale, with a cloth before it. The same as in the walk.
+  if(uLit>.5){
+    vec2 k=(uv-vec2(.7104,.5920))/vec2(.0455,.1290);
+    if(all(greaterThan(k,vec2(0.)))&&all(lessThan(k,vec2(1.)))){
+      float x=uv.x*1583.,cloth=.82+.18*sin(x*1.9+.4*sin(uv.y*49.))*smoothstep(.62,.9,k.x)+.10*(soft(uv*vec2(253.,159.))-.5);
+      night=mix(night,vec3(.215,.250,.262)*cloth*(1.-.30*k.y)*(1.-.45*smoothstep(.62,.68,k.x)),smoothstep(.016,.004,dot(night,vec3(.33))));
+    }
+  }
   night*=1.+.22*uDay*mask.r;
-  // Kneeling, what is lit up under the hand far away is the door, and the snow light it lets in.
+  // Kneeling, what is lit up under the hand far away is the door, and the light of the entrance.
   if(uKneel>.5) night*=1.+.40*uFar*(1.-smoothstep(.27,.36,uv.x));
   float r=body(uv,uStep);
   // The small room has a light of its own, and the bulb over it. The visitor's
@@ -106,7 +112,7 @@ void main(){
   if(uKneel>.5) night*=mix(mix(.50,1.,r),1.,mask.r);
   vec3 c=mix(night,hub,inside);
   // Across the field only the small lamp over the door goes on when the others are out.
-  c+=texture(uLamp,uv).rgb*r*(1.-inside)*uReveal*(1.+.45*uFar*(1.-uKneel))*mix(1.,mask.g,uOut)*(1.-.8*her);
+  c+=texture(uLamp,uv).rgb*r*(1.-inside)*uReveal*(1.+.45*uFar*(1.-uKneel))*mix(1.,mask.g,uOut);
   if(air>.01&&uReveal>.01){
     vec2 q=uOpen>.5?uv*vec2(1.6,1.):snow; float wind=.12+.07*sin(uTime*.11)+.03*sin(uTime*.27);
     // The light that hangs in the air there: the lamps and panes, seen very much out of focus.
@@ -123,7 +129,7 @@ void main(){
     // What drifts between the trees, and over the ground.
     float veil=mist(q*vec2(2.2,5.)+vec2(uTime*.018,uTime*.003))-.46;
     vec3 out_=lit*grain*2.+vec3(.46,.48,.49)*day+night*veil*.34*(uOpen>.5?smoothstep(.05,.45,uv.y)*(1.-.55*mask.b):.6);
-    c+=out_*air*(1.-inside)*uReveal*(1.-her);
+    c+=out_*air*(1.-inside)*uReveal;
   }
   c*=1.+.14*uWarm*inside;
   if(uKneel>.5){
@@ -199,7 +205,6 @@ export class RoomRenderer {
     gl.uniform1f(scene.u("uStep"), UPRIGHT);
     gl.uniform1f(scene.u("uWarm"), look.warm);
     gl.uniform1f(scene.u("uDay"), look.day);
-    gl.uniform1f(scene.u("uShe"), look.she);
     gl.uniform1f(scene.u("uTime"), look.time);
     gl.uniform1f(scene.u("uOpen"), OPEN[look.view]);
     gl.uniform1f(scene.u("uFar"), look.far);
@@ -208,9 +213,11 @@ export class RoomRenderer {
     const turned = (at: number, size: number, room: number) => (size - room < 1 ? 0 : (at - (room - size) / 2) / ((size - room) / 2));
     gl.uniform2f(scene.u("uHead"), 0.0065 * turned(look.x, look.size, width), 0.004 * turned(look.y, tall, height));
     gl.uniform1f(scene.u("uOut"), look.out ? 1 : 0);
+    gl.uniform1f(scene.u("uLit"), look.lit ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    film.develop({ amount: look.reveal, light: look.light, time: look.time, dpr });
+    // In the room there is only the lamp and the moon: around the box it has to stay dark.
+    film.develop({ amount: look.reveal, light: look.light, time: look.time, dpr, halo: look.view === "kneel" ? [0.45, 0.16] : undefined });
   }
 
   dispose() {

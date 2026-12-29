@@ -664,14 +664,12 @@ export function createOpenings(
   return {
     hover: (id, on) => {
       over[id] = on;
-      if (id === "glass" && on) mist.lift();
       if (id === "under" && on) lastRing.at = -10;
     },
     point: (x, y) => {
       pointer.x = x;
       pointer.y = y;
       pointer.moved = true;
-      if (over.glass) mist.wipe(x, y);
     },
     press: (id, x, y) => {
       Object.assign(pressed, { id, x, y, at: time, waits: true });

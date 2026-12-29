@@ -6,16 +6,14 @@ const [LEFT, TOP, RIGHT, BOTTOM] = GLASS_BOX;
 export const MIST_W = Math.ceil((RIGHT - LEFT) / CELL);
 export const MIST_H = Math.ceil((BOTTOM - TOP) / CELL);
 
-/** Half as wide as a hand, in picture pixels, and how soft its side is. */
-const HAND = 21;
-const SIDE = 17;
 /** A wiped place stays open this long, then closes in that time. Seconds. */
 const STAYS = 5;
 const CLOSES = 9;
 
 /**
  * The mist on her window in the hub. It is in the picture itself, so she is
- * never seen before somebody has wiped it. Here is only where it is open.
+ * never seen before somebody has wiped it. One wipes it from close by, after a
+ * click, never from here (spaces/Glass.tsx). Here is only what is left open.
  */
 export class Mist {
   /** 255 misted, 0 open. One byte for each cell. */
@@ -26,35 +24,6 @@ export class Mist {
   changed = true;
   /** 1 misted, 0 open, and below that: open for a while longer. */
   private cells = new Float32Array(MIST_W * MIST_H).fill(1);
-  private last: { x: number; y: number } | null = null;
-
-  /** The hand comes from somewhere else: no line from where it was. */
-  lift() { this.last = null; }
-
-  /** A hand goes over it, to here. In picture pixels. */
-  wipe(x: number, y: number) {
-    const from = this.last ?? { x, y };
-    this.last = { x, y };
-    const dx = x - from.x;
-    const dy = y - from.y;
-    const all = dx * dx + dy * dy || 1;
-    const far = HAND + SIDE;
-    const i1 = Math.min(MIST_W - 1, Math.ceil((Math.max(x, from.x) + far - LEFT) / CELL));
-    const j1 = Math.min(MIST_H - 1, Math.ceil((Math.max(y, from.y) + far - TOP) / CELL));
-    for (let j = Math.max(0, Math.floor((Math.min(y, from.y) - far - TOP) / CELL)); j <= j1; j++) {
-      for (let i = Math.max(0, Math.floor((Math.min(x, from.x) - far - LEFT) / CELL)); i <= i1; i++) {
-        const px = LEFT + (i + 0.5) * CELL;
-        const py = TOP + (j + 0.5) * CELL;
-        const k = Math.min(1, Math.max(0, ((px - from.x) * dx + (py - from.y) * dy) / all));
-        const d = Math.hypot(px - from.x - dx * k, py - from.y - dy * k);
-        if (d >= far) continue;
-        const now = d <= HAND ? -STAYS / CLOSES : (d - HAND) / SIDE;
-        const at = j * MIST_W + i;
-        if (now < this.cells[at]) this.cells[at] = now;
-      }
-    }
-    this.open = this.changed = true;
-  }
 
   /** What was wiped from close by is open here too, once. */
   takeBack() {

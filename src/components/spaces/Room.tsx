@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { HOUSE, hold, mazeDone } from "@/components/hold";
 import type { SpaceProps } from "./types";
 import { HUB_RATIO, KNEEL, RoomRenderer, WINDOW, type Look, type Slot, type View } from "./room/renderer";
 import { depth } from "@/components/hub/version";
@@ -14,8 +16,10 @@ import styles from "./room/room.module.css";
 
 /**
  * The room the hub stands in: a miniature on the floor of a house in the snow.
- * One kneels in front of it, stands at the window, or goes out by the door:
- * the field, the house seen from it, and the room again through the glass.
+ * One kneels in front of it, stands at the window, or goes by the door into the
+ * entrance of the house, which belongs to the walk (components/MelodyWalk.tsx),
+ * as does the way in from the yard. Out there: the field, the house seen from
+ * it, and the room again through the glass.
  * From one to the other, a cut, and always one place back.
  */
 const ART = "/next/image/spaces/room/";
@@ -28,10 +32,11 @@ const LOAD_LIMIT_MS = 20000;
 /** Black between two places: closing, held, opening. */
 const CUT_MS = [70, 330, 90] as const;
 
-type Goal = View | Spot | "hub" | "back" | "cafeteria";
+/** `entrance`: out of the main room by its door. `house`: up to the front door, in the yard. */
+type Goal = View | Spot | "hub" | "back" | "cafeteria" | "entrance" | "house";
 /** What else than the way on a hand finds in each picture, 0 to 1 of the frame. */
 const WAYS: Record<View, { to: Goal; x0: number; x1: number; y0: number; y1: number }[]> = {
-  kneel: [{ to: "field", x0: 0.115, x1: 0.3, y0: 0, y1: 0.53 }],
+  kneel: [{ to: "entrance", x0: 0.115, x1: 0.3, y0: 0, y1: 0.53 }],
   window: [],
   field: [],
   yard: [{ to: "pane", x0: 0.23, x1: 0.47, y0: 0.58, y1: 0.75 }],
@@ -40,7 +45,7 @@ const WAYS: Record<View, { to: Goal; x0: number; x1: number; y0: number; y1: num
 /** One place back, for somebody who came by the address. */
 const BEFORE: Record<View, View> = { kneel: "kneel", window: "kneel", field: "kneel", yard: "field", pane: "yard" };
 /** Where the middle goes. Always on, it is the whole way to the building. */
-const AHEAD: Record<View, Goal | null> = { kneel: "window", window: "field", field: "cafeteria", yard: "kneel", pane: null };
+const AHEAD: Record<View, Goal | null> = { kneel: "window", window: "field", field: "cafeteria", yard: "house", pane: null };
 /** What is behind one out there. Back is to turn round. */
 const ROUND_TO: Partial<Record<View, View>> = { field: "yard", yard: "field" };
 /** The pictures of each place, and the places one can go to from it. */
@@ -52,7 +57,7 @@ const SLOTS: Record<View, Slot[]> = {
   pane: ["night", "lamp", "body"],
 };
 const NEXT: Record<View, View[]> = {
-  kneel: ["window", "field"], window: ["kneel", "field"], field: ["kneel", "yard"], yard: ["kneel", "pane", "field"], pane: ["yard"],
+  kneel: ["window"], window: ["kneel", "field"], field: ["yard"], yard: ["pane", "field"], pane: ["yard"],
 };
 /** A lost page under the hand: the sheet itself, a little larger than it is. */
 const lies = (view: View, u: number, v: number, more: number) =>
@@ -75,12 +80,6 @@ const isSpot = (goal: Goal): goal is Spot => goal in LOST;
 const VIEWS = Object.keys(WAYS) as View[];
 /** The part of a wide frame a narrow window begins with: its middle, 0 to 1. */
 const FIRST: Record<Exclude<View, "kneel">, number> = { window: 0.47, field: 0.38, yard: 0.5, pane: 0.52 };
-/** Where she is in the frame of the window. */
-const HER_X = 0.77;
-
-/** Somebody in the field: when she comes, how long, how long she stays, how long she takes to go. Seconds at the window. */
-const SHE = { after: 5, comes: 9, stays: 40, goes: 8 };
-
 /** On a phone: when one looks round at the door, for how long, and how far. Seconds. */
 const ROUND = { after: 4.5, stays: 5, to: 0.85 };
 
@@ -88,10 +87,6 @@ const ROUND = { after: 4.5, stays: 5, to: 0.85 };
 const BREATH = (2 * Math.PI * 14) / 60;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const smooth = (a: number, b: number, v: number) => {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
 /** Slow to leave, slow to arrive. */
 const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
 
@@ -130,6 +125,8 @@ const viewNow = (): View => {
   const at = new URLSearchParams(window.location.search).get("at");
   return VIEWS.find((v) => v === at) ?? "kneel";
 };
+/** One came in by the door, from the entrance. */
+const byTheDoor = () => new URLSearchParams(window.location.search).get("at") === "room";
 const addressOf = (view: View) => {
   const query = new URLSearchParams(window.location.search);
   if (view !== "kneel") query.set("at", view);
@@ -142,6 +139,7 @@ export default function Room(props: SpaceProps) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
+  const router = useRouter();
   const leave = useRef(onLeave);
   const pictureNow = useRef(props.picture);
   const pass = useRef(onPass);
@@ -179,6 +177,7 @@ export default function Room(props: SpaceProps) {
     // Out of the building across the field, the house is before one.
     let view: View = from === 1 ? "yard" : viewNow();
     const dark = leftOnWall().dark;
+    const lit = mazeDone();
     /** On the way to the other place, since when, and whether the pictures have changed yet. */
     let cut: null | { to: View; at: number; done: boolean } = null;
     /** On the way to the building. It stays black until the other place is there. */
@@ -188,7 +187,6 @@ export default function Room(props: SpaceProps) {
     let kneeling = 0;
     let far = 0;
     let farFrom = 0;
-    let atWindow = 0;
     let warm = 0;
     let day = 0;
     let over: Goal | null = null;
@@ -222,7 +220,7 @@ export default function Room(props: SpaceProps) {
     const first = view;
     Promise.all([picture(hubSrc).then((img) => { if (!gone) gl.put("hub", img); }), load(first)]).then(() => {
       if (gone || phase !== "load") return;
-      const still = reduced || first !== "kneel" || from !== undefined;
+      const still = reduced || first !== "kneel" || from !== undefined || byTheDoor();
       phase = still ? "here" : "out";
       since = performance.now();
       if (still) far = 1;
@@ -253,6 +251,7 @@ export default function Room(props: SpaceProps) {
         return;
       }
       if (cut || crossing || view === goal || phase !== "here") return;
+      if (goal === "entrance" || goal === "house") { void walk(goal === "house" ? "yard" : "entrance"); return; }
       if (goal === "cafeteria") {
         crossing = performance.now();
         sound.cross();
@@ -262,9 +261,20 @@ export default function Room(props: SpaceProps) {
       window.history.pushState({ steps: depth() + 1 }, "", addressOf(goal));
       show(goal);
     };
+    /** On into the part of the house that belongs to the walk. The last picture stays until it is there. */
+    const walk = async (at: "entrance" | "yard") => {
+      if (!look) return;
+      sound.walk(view, at === "yard" ? "yard" : "kneel");
+      gl.draw(look, window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, 1.75));
+      const last = cv.toDataURL("image/jpeg", 0.92);
+      crossing = Infinity;
+      await hold(last, HOUSE[at], "[data-walk]").catch(() => {});
+      if (!gone) router.push(HOUSE[at]);
+    };
     /** One place back, whichever way it is asked. */
     const back = () => {
       if (cut || crossing) return;
+      if (view === "kneel" && byTheDoor()) { to("entrance"); return; }
       if (view === "kneel") { home(); return; }
       if (depth()) window.history.back();
       else {
@@ -410,7 +420,6 @@ export default function Room(props: SpaceProps) {
         else if (!cut.done && s >= close) {
           cut.done = true;
           view = cut.to;
-          atWindow = 0;
           over = null;
           eye.y = eye.ty = 0;
           eye.x = eye.tx = ahead(vw, vh);
@@ -429,16 +438,7 @@ export default function Room(props: SpaceProps) {
       eye.y += (eye.ty - eye.y) * follow;
       warm += ((over === "hub" ? 1 : 0) - warm) * (1 - Math.exp(-dt * 7));
       day += ((over === "window" ? 1 : 0) - day) * (1 - Math.exp(-dt * 7));
-      warmFar += ((over === "cafeteria" || over === "pane" || (over === "field" && view === "kneel") ? 1 : 0) - warmFar) * (1 - Math.exp(-dt * 7));
-
-      // Never before the shadow has been seen, and nothing one does changes it.
-      if (view === "window" && !cut) atWindow += dt;
-      const she =
-        smooth(SHE.after, SHE.after + SHE.comes, atWindow) *
-        (1 - smooth(SHE.after + SHE.comes + SHE.stays, SHE.after + SHE.comes + SHE.stays + SHE.goes, atWindow));
-
-      // In a narrow window she would not be seen: the head goes to her by itself, unless a hand led it.
-      if (view === "window" && !turned && !drag && vw < vh && atWindow > SHE.after) eye.tx = facing(HER_X, vw, vh);
+      warmFar += ((over === "cafeteria" || over === "pane" || over === "entrance" ? 1 : 0) - warmFar) * (1 - Math.exp(-dt * 7));
 
       // The door is beside a narrow window: once, one looks round at it, and back.
       if (view === "kneel" && !turned && !drag && vw < vh * 0.85 && phase === "here" && !cut && !lost.isOpen) {
@@ -447,7 +447,7 @@ export default function Room(props: SpaceProps) {
       }
 
       const common = {
-        warm, day, she, light, far: warmFar, out: view === "field" && dark, time: reduced ? 0 : (now / 1000) % 3600,
+        warm, day, light, far: warmFar, lit: view === "yard" && lit, out: view === "field" && dark, time: reduced ? 0 : (now / 1000) % 3600,
       };
       if (view !== "kneel") {
         const { w, h } = stand(vw, vh);
@@ -512,13 +512,13 @@ export default function Room(props: SpaceProps) {
       window.removeEventListener("popstate", onPop);
     };
     // One visit, one run. `audio`, `direct` and `reduced` do not change in it.
-  }, [audio, direct, reduced, from]);
+  }, [audio, direct, reduced, from, router]);
 
   return (
     <div ref={root} className={styles.room} style={from !== undefined ? { background: "#000", opacity: 1 } : undefined}>
       <canvas ref={canvas} aria-hidden className={styles.canvas} />
       <button type="button" className={styles.way} aria-label="To the window" onClick={() => go.current?.to("window")} />
-      <button type="button" className={styles.way} aria-label="To the field" onClick={() => go.current?.to("field")} />
+      <button type="button" className={styles.way} aria-label="To the entrance" onClick={() => go.current?.to("entrance")} />
       <button type="button" className={styles.way} aria-label="Back" onClick={() => go.current?.back()} />
     </div>
   );
