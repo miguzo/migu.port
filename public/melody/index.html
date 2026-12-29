@@ -373,7 +373,9 @@ const scene=()=>{const a=cv.width/cv.height,fe=.5*10.692/7.911/(1.03*Math.max(a/
 const through=(z,x,yaw)=>{const o=[S.z,S.ox,S.yaw];S.z=z;S.ox=x;S.yaw=yaw;gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);scene();[S.z,S.ox,S.yaw]=o};
 const draw=()=>{size();const com=scene();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,ct);gl.generateMipmap(gl.TEXTURE_2D);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.useProgram(post.P);u(post,{...com,uDk:S.dk,uYaw:S.yaw+S.yo,uSnow:1,uIn:0,uHub:S.hub,uGap:[0,0,0,0]});bind(post,'uC',0,ct);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
 let last=0;const loop=t=>{const dt=Math.min(.05,(t-last)/1000||0);last=t;if(!window.__hold){if(MODE==='maze'){MAZE.step(dt);MODE==='maze'?MAZE.draw():draw()}else{step(dt);draw()}}requestAnimationFrame(loop)};
-let MODE=Q.get('s')!=null||Q.has('wood')?'wood':'maze';
+let MODE=Q.get('s')!=null||Q.has('wood')||Q.has('house')?'wood':'maze';
+// ?house: somebody comes back from the yard. One stands before the house again, and what was said was said
+if(Q.has('house')){S.stop=STOPS.length-1;S.z=STOPS[S.stop];for(const l of LINES)said.add(l)}
 const names=[...new Set([...SPR.map(s=>s.t),...YARD.filter(s=>s.k<6).map(s=>s.t),'y_snowl','far','ground','man','coat','wall','patch','book'])];
 // the first corridor is loaded before anything is seen, the others while one walks, one after the other (MAZE waits at one that has not come), then the wood and the house
 const all=l=>Promise.all(l.map(load)),corr=async k=>{await all(MAZE.names(k));MAZE.got(k)};
@@ -444,7 +446,8 @@ const g=(z1,z0,i,o={})=>({r:[24.8,z0,27,z1],h:2.35,f:['g_f'],c:['g_c'],l:[{p:[25
 return{rooms:{
  // film 03: planks where there should be a wall, two metres, then the wall that was there before
  o:{r:[18.8,6.8,27,9],h:2.5,bu:.15,w:['o_b1','o_b2'],f:['o_f'],c:['o_c'],n:.15,wake:[23.2,7.9,5.4],
-  l:[{p:[21.62,2.36,8.42],d:'x',L:.30,b:.7,i:3.2,k:'tube',w:.10,c:[1,.84,.84],cut:9,far:.6},{p:[21.80,2.36,7.38],d:'x',L:.30,b:.7,i:3.0,k:'tube',w:.10,c:[1,.84,.84],cut:9,far:.6},{p:[20.85,2.36,8.62],d:'x',L:.5,i:1.5,k:'none',c:[1,.95,.90],cut:9,far:1.3},{p:[20.95,2.36,7.18],d:'x',L:.5,i:1.0,k:'none',c:[1,.95,.90],cut:9,far:1.3}],
+  l:[{p:[21.62,2.36,8.42],d:'x',L:.30,b:.7,i:3.2,k:'tube',w:.10,c:[1,.84,.84],cut:9,far:.6},{p:[21.80,2.36,7.38],d:'x',L:.30,b:.7,i:3.0,k:'tube',w:.10,c:[1,.84,.84],cut:9,far:.6},{p:[20.85,2.36,8.62],d:'x',L:.5,i:1.5,k:'none',c:[1,.95,.90],cut:9,far:1.3},{p:[20.95,2.36,7.18],d:'x',L:.5,i:1.0,k:'none',c:[1,.95,.90],cut:9,far:1.3},
+   {p:[25.9,1.5,8.93],d:'x',L:1.0,i:1.5,k:'none',c:[1,.80,.76],cut:9,far:.9},{p:[25.9,1.3,6.87],d:'x',L:1.0,i:1.9,k:'none',c:[.86,1,.62],cut:9,far:.9}], // the last two: what comes in from the openings on both sides
   am:[.016,.018,.015],fg:[.001,.002,.002],rg:7,wet:.6,wc:[.003,.008,.007],
   props:[{t:'o_1',s:'z1',at:20.02,y:0,w:2.4,h:2.5,d:.11,tint:[1.15,1.42,1.95]},{t:'o_2',s:'z0',at:20.02,y:0,w:2.4,h:2.5,d:.11,tint:[1.15,1.42,1.95]},{t:'o_gleam',s:'f',at:[22.4,8.12],w:4.4,h:.8,turn:.02,gl:4.5},{t:'o_pool',s:'c',at:[21.62,8.35],w:1.3,h:.95,turn:.12,gl:2},{t:'o_pool',s:'c',at:[21.85,7.42],w:1.1,h:.8,turn:-.2,gl:2}],
   strips:[{t:'o_rail',s:['z0','z1'],y:0,h:.19,d:.19,top:1.6,gl:.8}]},
@@ -455,7 +458,9 @@ return{rooms:{
  // 19: the same, colder, the end white
  en:{r:[17.4,15,24.6,17.2],h:2.6,w:['e_2','e_1'],ws:{z1:['e_1','e_2'],z0:['e_3','e_1']},f:['e_f'],c:['e_c'],n:.1,wet:.55,wc:[.03,.05,.05],
   bias:[0,.18],bu:.2,cg:[.62,.85,.85],l:[{p:[19.0,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.1,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[19.0,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.1,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[21.1,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.3,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[21.1,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.3,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[23.2,2.585,15.65],d:'x',L:1.0,b:1.0,i:1.7,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]},{p:[23.2,2.585,16.55],d:'x',L:1.0,b:1.0,i:1.7,k:'panel',w:.36,e:4,cut:9,far:.35,c:[.90,.98,1.03]}],
-  am:[.17,.225,.25],fg:[.012,.018,.019],rg:10,nofl:1,strips:[{t:'e_3',s:['z0','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.4}],...(w=>({...w,props:[...w.props,...[17.5,24.52].map(x=>({t:'o_rail',s:'f',at:[x,16.1],w:2.2,h:.26,turn:Math.PI/2,gl:.45}))]}))(win([['z1',19.4,2,.36],['z1',21.9,1,.42],['z0',20.6,1,.42],['z0',23.1,2,.36]]))},
+  am:[.17,.225,.25],fg:[.012,.018,.019],rg:10,nofl:1,strips:[{t:'e_3',s:['z0','z1'],y:0,h:.17,d:.035,v:[.98,-.065],gl:.4}],...(w=>({...w,props:[...w.props,...[17.5,24.52].map(x=>({t:'o_rail',s:'f',at:[x,16.1],w:2.2,h:.26,turn:Math.PI/2,gl:.45})),
+   // the pillars of picture 19
+   ...[['z1',18.25],['z1',20.65],['z1',23.15],['z0',19.25],['z0',21.85],['z0',24.2]].map(([s,at],i)=>({t:i%2?'e_1':'e_2',s,at,y:0,w:.32,h:2.6,d:.24,uv:[.1+.13*i,1,.13,-1]}))]}))(win([['z1',19.4,2,.36],['z1',21.9,1,.42],['z0',20.6,1,.42],['z0',23.1,2,.36]]))},
  g1:g(6.6,-1.4,2.3,{ws:{x0:['g_1','g_2'],x1:['g_4','g_1','g_3'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
  g2:g(-1.6,-9.4,2.1,{ws:{x0:['g_3','g_1','g_4'],x1:['g_1','g_2'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
  g3:g(-9.6,-17.4,2.1,{ws:{x0:['g_1','g_4'],x1:['g_2','g_1','g_3'],z0:['g_1'],z1:['g_1']},w:['g_1']}),
@@ -583,8 +588,8 @@ const build=()=>{let id=0;for(const k in ROOMS){const R=ROOMS[k],[x0,z0,x1,z1]=R
    for(const o of cut){run(a,o.c-o.w/2);a=o.c+o.w/2;if(o.o&&o.o.cov){const n=over.length;run(o.c-o.w/2,a);o.o.cov.push(...over.slice(n))}}run(a,len)}
   // things on the wall
   for(const p of R.props||[])if(p.s===s){const c=at(p.at),d=p.d||.008,O=P3(c-p.w/2,p.y,d);
-   if(d>.02)for(const e of[0,1])add(over,k,{t:p.t,kd:1,tp:.5,O:P3(c+(e-.5)*p.w*.97,p.y+p.h*.02,0),A:[nx*d,0,nz*d],B:[0,p.h*.95,0],N:[dx*(e*2-1),0,dz*(e*2-1)],uv:[e?.94:.03,.97,.03,-.94]});
-   add(over,k,{t:p.t,kd:1,tp:p.tint||p.gl||1,O,A:[dx*p.w,0,dz*p.w],B:[0,p.h,0],N:[nx,0,nz],uv:p.flip?[1,1,-1,-1]:[0,1,1,-1],mo:[c,p.y]})}
+   if(d>.02)for(const e of[0,1])add(over,k,{t:p.t,kd:1,tp:.5,O:P3(c+(e-.5)*p.w*.97,p.y+p.h*.02,0),A:[nx*d,0,nz*d],B:[0,p.h*.95,0],N:[dx*(e*2-1),0,dz*(e*2-1)],uv:p.uv?[p.uv[0]+(e?.13:-.1),1,.1,-1]:[e?.94:.03,.97,.03,-.94]});
+   add(over,k,{t:p.t,kd:1,tp:p.tint||p.gl||1,O,A:[dx*p.w,0,dz*p.w],B:[0,p.h,0],N:[nx,0,nz],uv:p.uv||(p.flip?[1,1,-1,-1]:[0,1,1,-1]),mo:[c,p.y]})}
   // sheets pasted over the joints: some by hand, the others by chance. Always from floor to ceiling: four edges in the middle of a wall would be a poster
   const sheet=(t,c,w,y0,y1,tu,u,full)=>{const cs=Math.cos(tu),sn=Math.sin(tu),h=y1-y0;const O=P3(c-w/2*cs,y0-w/2*sn,.007);add(over,k,{t,O,A:[dx*w*cs,w*sn,dz*w*cs],B:[-dx*h*sn,h*cs,-dz*h*sn],N:[nx,0,nz],mo:[c*1.7+id,y0+2],uv:[u,1-y0/R.h,w/tw,-h/R.h],tear:[1,1,full?0:1,full?0:1],pap:1})};
   for(const o of R.torn||[])if(o.s===s)sheet(o.t,at(o.at),o.w,-.06,R.h+.06,Math.max(-.03,Math.min(.03,o.turn||0)),o.u??.1,1);

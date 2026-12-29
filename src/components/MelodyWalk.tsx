@@ -71,6 +71,11 @@ export function MelodyWalk() {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const [seen, setSeen] = useState(false);
+  /** Back from the yard, one stands before the house, not at the beginning. */
+  const [from, setFrom] = useState<string | null>(null);
+  useEffect(() => {
+    setFrom(window.history.state?.melodyHouse ? "/melody/index.html?house" : "/melody/index.html");
+  }, []);
 
   useEffect(() => {
     let over = false;
@@ -83,7 +88,9 @@ export function MelodyWalk() {
         const last = walk()?.melodyLast?.();
         if (last) await hold(last);
       } catch { /* Without it there is a short black. */ }
-      if (!gone) router.push(YARD);
+      if (gone) return;
+      window.history.replaceState({ ...window.history.state, melodyHouse: true }, "");
+      router.push(YARD);
     };
     const hear = (e: MessageEvent) => {
       if (over || e.origin !== window.location.origin || e.source !== walk()) return;
@@ -129,7 +136,7 @@ export function MelodyWalk() {
     <main style={{ position: "fixed", inset: 0, background: "#000" }}>
       <iframe
         ref={frame}
-        src="/melody/index.html"
+        src={from ?? undefined}
         title="Melody"
         allow="autoplay"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, outline: "none", opacity: seen ? 1 : 0, transition: "opacity 1.6s ease" }}
