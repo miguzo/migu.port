@@ -19,8 +19,8 @@ export const FRAME_SIZES = "(max-width: 439px) 98vw, 430px";
 export const HUB_SIZES =
   "(max-width: 600px) and (orientation: portrait) min(170vw, 126.122vh), min(100vw, 126.122vh, 1700px)";
 
-/** The tv page keeps the box the hub used to have: min(100vw, 900px). */
-export const TV_SIZES = "(max-width: 900px) 100vw, 900px";
+/** The tv fills the height of the window, or its width when that is the narrower. */
+export const TV_SIZES = "(max-aspect-ratio: 13/10) 100vw, 132vh";
 
 /** Layer order, previously scattered as inline magic numbers up to 10005. */
 export const Z = {

@@ -123,6 +123,13 @@ const CHANNELS: Channel[] = [
 const PLAY_BALL = { left: "3%", top: "69.5%", width: "12%", height: "8%" };
 const NEXT_BALL = { left: "81.5%", top: "69.5%", width: "13.5%", height: "8%" };
 
+/** The wall goes dark towards the sides; the two balls keep their light. */
+const EDGES = [
+  "linear-gradient(90deg, transparent, rgba(0,0,0,.5) 6%, #000 15%, #000 85%, rgba(0,0,0,.5) 94%, transparent)",
+  "radial-gradient(ellipse 13% 9.3% at 9.2% 73.8%, #000 60%, transparent)",
+  "radial-gradient(ellipse 13% 9.3% at 87.8% 74.4%, #000 60%, transparent)",
+].join(", ");
+
 /** Shared by both balls; only the rectangle differs. */
 const BALL_STYLE: CSSProperties = {
   position: "absolute",
@@ -694,7 +701,7 @@ export default function VideoPage() {
       style={{
         width: "100vw",
         height: "100vh",
-        background: "#19191b",
+        background: "#050303",
         display: "flex",
         justifyContent: "center",
         alignItems: "center",
@@ -734,14 +741,16 @@ export default function VideoPage() {
         style={{ display: "none" }}
       />
 
-      {/* === SIZE LIKE THE MENU BACKGROUND (same logic) === */}
+      {/* === AS LARGE AS THE WINDOW ALLOWS ===
+          The art is 2127×1619 and sits in the middle of a 900×1260 box: this
+          width is the one at which it fills the height, unless the window is
+          too narrow for it. */}
       <div
         style={{
           position: "relative",
-          width: "min(100vw, 900px)",
-          height: "min(calc(100vw * 1.4), 1260px)",
-          maxWidth: "900px",
-          maxHeight: "1260px",
+          width: "min(100vw, 131.4vh)",
+          aspectRatio: "900 / 1260",
+          flexShrink: 0,
           transform: through && !calm ? "scale(3.4)" : "none",
           transformOrigin: "51% 47%",
           transition: `transform ${THROUGH_MS}ms cubic-bezier(.55,0,.8,.6)`,
@@ -839,6 +848,8 @@ export default function VideoPage() {
             objectPosition: "center",
             pointerEvents: "none",
             zIndex: 200,
+            maskImage: EDGES,
+            WebkitMaskImage: EDGES,
           }}
         />
 
