@@ -291,11 +291,12 @@ void main(){vec2 as=vec2(uR.x/uR.y,1.);float fr=floor(uT*18.);vec2 wv=vec2(n(vec
  vec3 c=uFo>0.?lens(u):textureLod(uC,u,0.).rgb;vec2 cc=q-.5;float rr=dot(cc*vec2(1.15,1.),cc*vec2(1.15,1.));
  if(uFo<=0.){c.r=mix(c.r,textureLod(uC,u+cc*.0016,0.).r,.8);c.b=mix(c.b,textureLod(uC,u-cc*.0016,0.).b,.8);}
  if(uSharp>.01){vec2 e=1./uR;vec3 m=(textureLod(uC,u+vec2(e.x,0.),0.).rgb+textureLod(uC,u-vec2(e.x,0.),0.).rgb+textureLod(uC,u+vec2(0.,e.y),0.).rgb+textureLod(uC,u-vec2(0.,e.y),0.).rgb)*.25;vec3 k=textureLod(uC,u,0.).rgb;c=max(c+clamp(k-m,-.25*k,.6*k)*.9*uSharp,0.);}
- vec3 b=textureLod(uC,u,2.5).rgb*.35+textureLod(uC,u,4.).rgb*.35+textureLod(uC,u,5.5).rgb*.30;c=mix(c,b,mix(.16+.30*smoothstep(.10,.42,rr),.05+.10*smoothstep(.16,.5,rr),uSharp))+b*b*.28*(1.-.4*uSharp);
+ // the wide glow is made of what is in the picture: it changes when a lamp leaves it. In the corridors built for real (uSharp 1) only a narrow one is left, the light on the walls is in the walls
+ vec3 b=mix(textureLod(uC,u,2.5).rgb*.35+textureLod(uC,u,4.).rgb*.35+textureLod(uC,u,5.5).rgb*.30,textureLod(uC,u,1.5).rgb*.5+textureLod(uC,u,2.6).rgb*.5,uSharp);c=mix(c,b,mix(.16+.30*smoothstep(.10,.42,rr),.05+.10*smoothstep(.16,.5,rr),uSharp))+b*b*.28*(1.-.4*uSharp);
  // inside a corridor (uIn 1): the lamps spill wider and stronger
- if(uIn>.001){vec3 wb=textureLod(uC,u,5.).rgb*.45+textureLod(uC,u,6.5).rgb*.55;c+=uIn*(b*b*.30+wb*wb*.55)*(1.-.45*uSharp);
+ if(uIn>.001){vec3 wb=textureLod(uC,u,5.).rgb*.45+textureLod(uC,u,6.5).rgb*.55;c+=uIn*(b*b*.30*(1.-.45*uSharp)+wb*wb*.55*(1.-uSharp));
   // film: round a lamp the red layer is lit through the back
-  if(uFo>0.){vec3 r3=textureLod(uC,u,3.6).rgb;c+=max(r3-c,0.)*vec3(.34,.10,.03)*smoothstep(.25,1.,r3.g);}}
+  if(uFo>0.){vec3 r3=textureLod(uC,u,3.6).rgb;c+=max(r3-c,0.)*vec3(.34,.10,.03)*smoothstep(.25,1.,r3.g)*(1.-.7*uSharp);}}
  vec2 p=q*as+vec2(uYaw*.9,0.);float w=.10+.06*sin(uT*.13);
  float s=fall(p,70.,.045,.15,.35,w)*.5+fall(p+1.7,38.,.07,.13,.26,w)*.8+fall(p+5.3,17.,.12,.11,.16,w*1.2)*1.;
  vec3 bl=textureLod(uC,u,5.).rgb;float sn=uSnow;if(uGap.z>0.){vec2 g=min(q-uGap.xy,uGap.zw-q)/max(uGap.zw-uGap.xy,.001);sn=max(sn,smoothstep(.02,.10,min(g.x,g.y)));} // it snows behind the opening too
@@ -610,7 +611,9 @@ const BEND=`vec3 bend(vec3 p){float y=p.y,x=p.x,z=p.z;float a=x,b=x-16.1,c=x-25.
 const vs=`#version 300 es
 in vec2 p;out vec2 q;out vec3 w,v;uniform vec3 uO,uA,uB,uE;uniform mat3 uI;uniform vec2 uF;uniform float uMir,uSh;
 `+BEND+`void main(){q=p*.5+.5;w=uO+uA*q.x+uB*q.y;vec3 r=bend(w);if(uMir>.5)r.y=-r.y;v=r-uE;vec3 k=uI*v;gl_Position=vec4(k.xy/uF-vec2(0.,uSh*k.z),k.z*1.0005-.08,k.z);}`;
-const fs=H+`in vec2 q;in vec3 w,v;out vec4 o;uniform sampler2D uS,uMl,uMh,uRf,uLm,uLn;uniform vec2 uKs;uniform vec4 uBk,uUv,uTear,uRm,uLp[6],uLd[6],uLc[6],uRing,uMm,uWc;uniform vec2 uSz,uMo,uVp,uBias;uniform vec3 uE,uN,uA,uB,uAm,uFg,uVf;uniform float uHt,uKd,uPap,uDip,uRg,uMir,uGl,uSd,uWat,uVeil,uLite,uLr[6],uRl;uniform vec3 uTp;uniform vec4 uGt;uniform float uGo,uGh,uFt,uCl,uGr;
+// the mist of the footbridge: what a far lamp puts into the air between the eye and what one sees
+const AIR=`vec3 air(vec3 e,vec3 d,float D){vec3 s=vec3(0.);for(int i=0;i<3;i++){vec3 l=uLa[i]-e;float b=dot(l,d),c=sqrt(max(dot(l,l)-b*b,.0)+.03);s+=uLk[i]*(atan((D-b)/c)+atan(b/c))/c*exp(-.05*length(l)-.16*c);}return s*uMi;}`;
+const fs=H+`in vec2 q;in vec3 w,v;out vec4 o;uniform float uMi;uniform vec3 uLa[3],uLk[3];`+AIR+`uniform sampler2D uS,uMl,uMh,uRf,uLm,uLn;uniform vec2 uKs;uniform vec4 uBk,uUv,uTear,uRm,uLp[6],uLd[6],uLc[6],uRing,uMm,uWc;uniform vec2 uSz,uMo,uVp,uBias;uniform vec3 uE,uN,uA,uB,uAm,uFg,uVf;uniform float uHt,uKd,uPap,uDip,uRg,uMir,uGl,uSd,uWat,uVeil,uLite,uLr[6],uRl;uniform vec3 uTp;uniform vec4 uGt;uniform float uGo,uGh,uFt,uCl,uGr;
 // the snow behind the window, never the same flake twice
 float fl(vec2 p,float k,float sp,float r){p*=vec2(k,k*.6);float c=h(vec2(floor(p.x),k));p.y+=uFt*sp*k*(.7+.6*c)+c*17.;p.x+=.35*sin(uFt*.5+c*6.+p.y*.4);vec2 i=floor(p);if(h(i+k)>.42)return 0.;vec2 f=fract(p)-.5-(vec2(h(i+3.1),h(i+7.7))-.5)*.5;f.y*=1.5;float s=r*(.5+.8*h(i+9.3));return smoothstep(s,s*.25,length(f));}
 float edge(float d,float t,float s){return d-(.006+.030*n(vec2(t*5.,s))+.012*n(vec2(t*31.,s+7.))+.004*h(floor(vec2(t*170.,s))));}
@@ -620,7 +623,7 @@ vec3 lamps(vec3 N,float up){vec3 L=vec3(0.);for(int i=0;i<6;i++){float I=uLp[i].
   float e=a.y/(length(a.xz)+.02);if(up<.5)g*=smoothstep(uLd[i].w-.04,uLd[i].w+.13,e);else g*=.55+.45*exp(-au*au*2.2); // e: how far above this point the lamp is
   L+=uLc[i].rgb*(g*I*exp(-uLc[i].w*max(0.,sqrt(dot(a,a))-.6)));}
  return L*uDip;}
-void main(){vec2 u=uUv.xy+q*uUv.zw;float D=length(v);
+void look(){vec2 u=uUv.xy+q*uUv.zw;float D=length(v);
  // seen from the yard: only what is behind its door
  if(uGt.z>0.){float t=(uGt.w-uE.z)/v.z;vec2 g=uE.xy+v.xy*t;if(v.z<=0.||t>1.||g.x<uGt.x||g.x>uGt.y||g.y>uGt.z||g.y<.012)discard;}
  if(uKd>3.5&&uKd<4.5){o=vec4(mix(uVf,uFg*mix(1.,.80,smoothstep(0.,1.6,clamp(v.y/length(v.xz),-1.,2.))),exp(-9.*uVeil)),1.);return;}
@@ -673,9 +676,9 @@ void main(){vec2 u=uUv.xy+q*uUv.zw;float D=length(v);
   float F=mix(.30,.92,pow(g,1.6))*uWc.w;vec3 bd=uWc.rgb*(uBk.z>0.?.05+Lw*1.6:.35+lamps(vec3(0.,1.,0.),0.)*1.3+uAm*4.);col=mix(col,col*.25,wet*(1.-step(.99,uWat)));vec3 wc=(uWat>.99?bd:col+bd*.3)+rf*F*(vec3(.72)+uWc.rgb*(.30/max(uWc.g,.004)));col=mix(col,wc,wet);a=1.;}
  float x=1.-exp(-pow(D/uRg,1.35));col=mix(col,uFg,x);col=mix(uVf,col,exp(-D*uVeil));
  if(sh>0.&&d<0.){o=vec4(0.,0.,0.,sh*(1.-x)*c.a);return;}
- if(a<.004)discard;if(uGt.z>0.)col=mix(vec3(.40,.262,.118)*(1.-.35*smoothstep(1.,2.1,w.y)),col,uGo);o=vec4(min(col,vec3(1.12))*a,a);}`;
-// the mist of the footbridge: what a far lamp puts into the air between the eye and what one sees
-const AIR=`vec3 air(vec3 e,vec3 d,float D){vec3 s=vec3(0.);for(int i=0;i<3;i++){vec3 l=uLa[i]-e;float b=dot(l,d),c=sqrt(max(dot(l,l)-b*b,.0)+.03);s+=uLk[i]*(atan((D-b)/c)+atan(b/c))/c*exp(-.05*length(l)-.16*c);}return s*uMi;}`;
+ if(a<.004)discard;if(uGt.z>0.)col=mix(vec3(.40,.262,.118)*(1.-.35*smoothstep(1.,2.1,w.y)),col,uGo);o=vec4(min(col,vec3(1.12))*a,a);}
+// seen from the footbridge: a painted piece of the next corridor has no back, and the mist lies before it as before everything
+void main(){if(uMi>0.&&uKd<2.5&&(dot(uN,v)>0.||any(lessThan(w.xz,uRm.xy-.01))||any(greaterThan(w.xz,uRm.zw+.01))))discard;o=vec4(0.);look();if(uMi>0.){float D=length(v);vec3 e=uE,d=v/D;if(uMir>.5){e.y=-e.y;d.y=-d.y;}o.rgb=o.rgb*exp(-D*.030)+air(e,d,D)*o.a;}}`;
 // a corridor that was built for real (build4): its shape, its light already worked out (R), its relief and how wet it is (Q). Here only what moves with the eye is added: the shine of the lamps, and the floor that mirrors
 const mvs=`#version 300 es
 layout(location=0)in vec3 p;layout(location=1)in vec2 t;layout(location=2)in vec3 m;layout(location=3)in float g;out vec2 q;out vec3 w,N0;flat out int lamp_;uniform vec3 uLo,uHi,uE;uniform mat3 uI;uniform vec2 uF,uOf;uniform float uMir,uPl,uNr;
@@ -695,7 +698,7 @@ void main(){if(uMir>.5&&w.y<uPl+.012)discard;
   vec3 dp=vec3(0.);for(int i=0;i<4;i++){if(uC[i].w<=0.)continue;vec3 l=(uA[i].xyz+uB[i].xyz)*.5-w;float q=dot(l,l);dp+=uC[i].rgb*uC[i].w*l.y/(q*sqrt(q)+.2);}
   vec3 c=dp*vec3(.010,.040,.019)*(1.-F)*(.75+.5*n(w.xz*.8));// the mirror holds the mist as seen from under the water: up to the surface it is the mist on this side that counts
   rf=max(rf/sw-air(vec3(uE.x,2.*w.y-uE.y,uE.z),vec3(d.x,-d.y,d.z),D),0.);c=(c*(1.-F)*exp(-D*.030)+rf*F*vec3(.84,1.,.9))+air(uE,d,D);o=vec4(min(c,vec3(4.)),1.);return;}
- if(lamp_>0&&lamp_<7){o=vec4(uGc[lamp_-1]*uDip,1.);return;}vec2 lip=vec2(0.);float iron=0.;
+ if(lamp_>0&&lamp_<7){o=vec4(uGc[lamp_-1]*uDip,1.);if(uMi>0.){vec3 e=uE;if(uMir>.5)e.y=2.*uPl-e.y;vec3 d=w-e;float D=length(d);o.rgb=min(lit(o.rgb,e,d/D,D),vec3(6.));}return;}vec2 lip=vec2(0.);float iron=0.;
  if(lamp_==7){ // plates with holes that stand up a little, so that nobody slips. Far away they are only a darker plate
   const float P=.062;vec2 p=w.xz;float row=floor(p.y/(P*.866));p.x+=mod(row,2.)*P*.5;vec2 e=vec2(mod(p.x,P)-P*.5,mod(p.y,P*.866)-P*.433);float r=length(e),px=max(fwidth(w.x),fwidth(w.z)),far=smoothstep(.016,.034,px);
   if(r<.0150&&far<.5)discard;iron=1.-far;lip=e/max(r,.001)*iron*(smoothstep(.0150,.0168,r)-smoothstep(.0168,.0225,r))*1.5;}
@@ -703,18 +706,19 @@ void main(){if(uMir>.5&&w.y<uPl+.012)discard;
  vec3 a=dFdx(w),b=dFdy(w);vec2 s=dFdx(q),t=dFdy(q);float dt=s.x*t.y-s.y*t.x;vec3 T=normalize((a*t.y-b*s.y)*sign(dt)+1e-9),B=normalize((b*s.x-a*t.x)*sign(dt)+1e-9);vec2 g=(z.xy-.502)*2.;float ro=max(z.b,.03);
  vec3 M=normalize(N-(T*g.x+B*g.y)*1.1+vec3(lip.x,0.,lip.y));float up=smoothstep(.6,.85,N.y)*step(w.y,.075)*step(uBr,0.);if(lamp_==7&&iron<1.)c*=mix(.62,1.,iron);
  vec3 sp=vec3(0.);float y=max(c.r,max(c.g,c.b));
- for(int i=0;i<4;i++){if(uC[i].w<=0.)continue;vec3 l0=uA[i].xyz-w,l1=uB[i].xyz-w,ld=l1-l0,R=reflect(-V,M);float rl=dot(R,ld);float k=clamp((dot(R,l0)*rl-dot(l0,ld))/max(dot(ld,ld)-rl*rl,1e-4),0.,1.);vec3 L=l0+ld*k;float d2=dot(L,L);L/=sqrt(d2);float nl=max(dot(M,L),0.),f0=max(dot(N,L),0.);if(nl<=0.)continue;
-  vec3 h_=normalize(L+V);float nh=max(dot(M,h_),0.),vh=max(dot(V,h_),0.),r=max(ro,.16),al=r*r,q2=nh*nh*(al*al-1.)+1.,G=al*al/(3.14*q2*q2),F=.04+.96*pow(1.-vh,5.);
+ vec3 Vs=normalize(N*1.3+vec3(0.,clamp(1.5-w.y,-1.,1.),0.));
+ for(int i=0;i<4;i++){if(uC[i].w<=0.)continue;vec3 l0=uA[i].xyz-w,l1=uB[i].xyz-w,ld=l1-l0,R=reflect(-Vs,M);float rl=dot(R,ld);float k=clamp((dot(R,l0)*rl-dot(l0,ld))/max(dot(ld,ld)-rl*rl,1e-4),0.,1.);vec3 L=l0+ld*k;float d2=dot(L,L);L/=sqrt(d2);float nl=max(dot(M,L),0.),f0=max(dot(N,L),0.);if(nl<=0.)continue;
+  vec3 h_=normalize(L+Vs);float nh=max(dot(M,h_),0.),vh=max(dot(Vs,h_),0.),r=max(ro,.42),al=r*r,q2=nh*nh*(al*al-1.)+1.,G=al*al/(3.14*q2*q2),F=.04+.96*pow(1.-vh,5.);
   // what the lamp would give here if nothing stood between: the light that was worked out says how much of it came
   vec3 c0=(uA[i].xyz+uB[i].xyz)*.5-w;float e=uC[i].w*max(f0,.08)/(dot(c0,c0)+.05),vis=smoothstep(.10,.55,y/(e*.022+.006));
   sp+=uC[i].rgb*(uC[i].w*nl*F*min(G,30.)*.62/(d2+.02)*vis);}
  // the shine never burns out into white worms: plaster is wet, not varnished
- sp*=.72/(1.+1.1*max(sp.r,max(sp.g,sp.b)));c*=1.+.75*up;c+=sp*(1.-.85*up)*uGn;
- if(uBr>0.){if(lamp_==7){vec3 rr=reflect(-V,M);c+=air(w,rr,16.)*(.30+.70*pow(1.-max(dot(V,M),0.),3.))*vec3(.92,.96,.88)*1.25*(1.-ro*.75);}}
+ sp*=.26/(1.+2.4*max(sp.r,max(sp.g,sp.b)));sp*=mix(vec3(1.),c/max(y,1e-4),.65);c*=1.+.75*up;c+=sp*(1.-.85*up)*uGn;
+ if(uBr>0.){if(lamp_==7){vec3 rr=reflect(-normalize(vec3(.55,1.,0.)),M);c+=air(w,rr,16.)*.36*vec3(.92,.96,.88)*1.25*(1.-ro*.75);}}
  if(uMi>0.){c=lit(c*uDip,e0,-V,D);o=vec4(min(c,vec3(4.)),1.);return;}
- if(up>.01&&uMir<.5){float wt=smoothstep(.42,.05,ro);vec2 u=gl_FragCoord.xy/uVp;float rp=n(w.xz*7.+uT*.13)+n(w.xz*17.-uT*.19)-1.;float rd=length(w.xz-uRing.xy),ra=uRing.z,ri=uRing.w*exp(-pow((rd-ra*.55)*9.,2.))*exp(-ra*1.3)*sin((rd-ra*.55)*40.);
+ if(up>.01&&uMir<.5){float wt=smoothstep(.42,.05,ro);vec2 u=gl_FragCoord.xy/uVp;float rp=n(w.xz*7.)+n(w.xz*17.)-1.;float rd=length(w.xz-uRing.xy),ra=uRing.z,ri=uRing.w*exp(-pow((rd-ra*.55)*9.,2.))*exp(-ra*1.3)*sin((rd-ra*.55)*40.);
   u+=(g*vec2(.010,.035)+vec2(.0014,.0045)*rp*wt+vec2(.010,.026)*ri*wt)/(.35+D*.3);float cs=max(V.y,0.),F=.035+.965*pow(1.-cs,4.2),lo=mix(3.6,.3,wt);vec3 rf=vec3(0.);float sw=0.;for(int i=-3;i<4;i++){float t=float(i)/3.,b=1.-.7*t*t;rf+=textureLod(uRf,u+vec2(0.,t*mix(.030,.007,wt)/(.6+D*.35)),lo).rgb*b;sw+=b;}
-  c=c*(1.-F*wt*.7)+rf/sw*F*mix(.16,1.5,wt)*(1.-smoothstep(.62,.85,ro));}
+  c=c*(1.-F*wt*.7)+rf/sw*F*1.4*wt*(1.-smoothstep(.62,.85,ro));}
  c*=uDip;float x=1.-exp(-pow(D/uRg,1.35));c=mix(c,uFg,x);if(uGt.z>0.)c=mix(vec3(.40,.262,.118)*(1.-.35*smoothstep(1.,2.1,w.y)),c,uGo);o=vec4(min(c,vec3(4.)),1.);}`;
 // trees cut out of his pictures (build4/mangrove.py): they stand in the water on their roots, turned towards the eye. [x, z, which, height, turned over]
 const TREES=[[3.4,13.0,1,1],[10.4,12.8,3,1.02,1],[13.4,13.2,0,1],[18.7,12.7,2,1],[6.6,12.4,4,.96],
@@ -723,11 +727,12 @@ const tvs=`#version 300 es
 in vec2 p;out vec2 q;out vec3 w;uniform vec3 uO,uA,uE;uniform mat3 uI;uniform vec2 uF;uniform float uMir,uPl,uHt,uFl;
 void main(){q=vec2(uFl>.5?.5-p.x*.5:.5+p.x*.5,.5-p.y*.5);w=uO+uA*p.x+vec3(0.,uHt*(p.y*.5+.5),0.);vec3 r=w;if(uMir>.5)r.y=2.*uPl-r.y;vec3 k=uI*(r-uE);gl_Position=vec4(k.xy/uF,k.z*1.0005-.08,k.z);}`;
 const tfs=H+`in vec2 q;in vec3 w;out vec4 o;uniform sampler2D uS;uniform vec3 uE,uN;uniform float uMir,uPl,uMi;uniform vec3 uLa[3],uLk[3];`+AIR+`
-void main(){if(w.y<uPl+(uMir>.5?.012:0.)||w.y>5.1)discard;vec4 c=texture(uS,q);float a=c.a;if(a<.02)discard;vec3 col=c.rgb*c.rgb*1.5;vec3 e=uE;if(uMir>.5)e.y=2.*uPl-e.y;vec3 d=w-e;float D=length(d);d/=D;
+void main(){if(w.y<uPl+(uMir>.5?.012:0.)||w.y>5.1)discard;vec4 c=texture(uS,q);float a=c.a;if(a<.02)discard;vec3 col=c.rgb*c.rgb*1.5*mix(.16,1.,smoothstep(.60,.99,textureLod(uS,q,3.).a));vec3 e=uE;if(uMir>.5)e.y=2.*uPl-e.y;vec3 d=w-e;float D=length(d);d/=D;
  vec3 L=vec3(.0010,.0016,.0012);for(int i=0;i<3;i++){vec3 l=uLa[i]-w;float k=dot(l,l);l/=sqrt(k);L+=uLk[i]*(.16+.84*max(0.,dot(l,uN)))*exp(-.05*sqrt(k))/(k+1.2);}
  L=L/(1.+.8*max(L.r,max(L.g,L.b)));col*=mix(vec3(.30,.42,.30),vec3(1.),smoothstep(uPl,uPl+.55,w.y)); // wet and green at the foot
  a*=smoothstep(.55,1.5,D);col=col*L*.85*exp(-D*.030)+air(e,d,D);o=vec4(min(col,vec3(4.))*a,a);}`;
 let PT_,PM,cage={};
+const mist=(U,on)=>{U1(U.uMi,on?.0105:0);if(on&&BUILT.p){const l=BUILT.p.ml;gl.uniform3fv(U.uLa,l.flatMap(l=>l.a.map((v,i)=>(v+l.b[i])/2)));gl.uniform3fv(U.uLk,l.flatMap(l=>l.c.map(v=>v*l.i)))}};
 const trees=(mir,c)=>{const U=PT_.U;gl.useProgram(PT_.P);u(PT_,{uE:c.E,uI:c.I,uF:c.F});gl.uniform1i(U.uS,0);U1(U.uMir,mir);U1(U.uPl,WATER);U1(U.uMi,.0105);const l=BUILT.p.ml;gl.uniform3fv(U.uLa,l.flatMap(l=>l.a.map((v,i)=>(v+l.b[i])/2)));gl.uniform3fv(U.uLk,l.flatMap(l=>l.c.map(v=>v*l.i)));gl.enable(gl.BLEND);gl.depthMask(false);gl.bindVertexArray(vao);
  for(const[x,z,t,s,f]of TREES.map(q=>[...q,q[4]||0]).sort((a,b)=>Math.hypot(b[0]-c.E[0],b[1]-c.E[2])-Math.hypot(a[0]-c.E[0],a[1]-c.E[2]))){const T=tex['m_p_t'+(t+1)];if(!T)continue;const dx=c.E[0]-x,dz=c.E[2]-z,D=Math.hypot(dx,dz)||1,h=5.78*s,w=h/1.7/2;if(c.I[2]*-dx+c.I[8]*-dz<-2)continue;U3(U.uO,[x,WATER-.27,z]);U3(U.uA,[-dz/D*w,0,dx/D*w]);U3(U.uN,[dx/D,0,dz/D]);U1(U.uHt,h);U1(U.uFl,f);bnd(0,T.t);gl.drawElements(gl.TRIANGLES,NI,gl.UNSIGNED_SHORT,0)}
  gl.depthMask(true);gl.useProgram(P.P)};
@@ -934,7 +939,7 @@ const draw=()=>{const nw=S.t;fine(Math.min(.1,nw-(M.ft0??nw)));M.ft0=nw;size();t
  cd.sort((a,b)=>b.d-a.d);const cs=cd.filter(q=>sees(q)&&q.d<40);
  // the wood first, only where the opening is; the building is then put before it
  const g=M.wood&&gap(E,I,F),bg=fgOf(Rm);if(g){FBO=msf;gl.bindFramebuffer(gl.FRAMEBUFFER,msf);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT);const m=.04,x=Math.max(0,Math.floor((g[0]-m)*W)),y=Math.max(0,Math.floor((g[1]-m)*Hh));gl.enable(gl.SCISSOR_TEST);gl.scissor(x,y,Math.max(1,Math.min(W,Math.ceil((g[2]+m)*W))-x),Math.max(1,Math.min(Hh,Math.ceil((g[3]+m)*Hh))-y));M.wood(OUT.at+(M.z-OUT.z)*OUT.s,(M.x-OUT.x)*OUT.s,OUT.s<0?wrap(S.yaw-Math.PI):S.yaw,OUT.s>0);gl.disable(gl.SCISSOR_TEST);FBO=null}
- gl.bindVertexArray(vao);gl.useProgram(P.P);cache={};gl.uniform1i(P.U.uS,0);gl.uniform1i(P.U.uMl,1);gl.uniform1i(P.U.uMh,2);gl.uniform1i(P.U.uRf,3);gl.uniform1i(P.U.uLm,4);gl.uniform1i(P.U.uLn,5);u(P,{uE:E,uI:I,uF:F,uT:S.t,uR:[cv.width,cv.height],uVeil:0,uVf:bg,uLite:phone?1:0,uSh:0,uGt:[0,0,0,0]});U4(P.U.uRing,M.ring);
+ gl.bindVertexArray(vao);gl.useProgram(P.P);cache={};gl.uniform1i(P.U.uS,0);gl.uniform1i(P.U.uMl,1);gl.uniform1i(P.U.uMh,2);gl.uniform1i(P.U.uRf,3);gl.uniform1i(P.U.uLm,4);gl.uniform1i(P.U.uLn,5);u(P,{uE:E,uI:I,uF:F,uT:S.t,uR:[cv.width,cv.height],uVeil:0,uVf:bg,uLite:phone?1:0,uSh:0,uGt:[0,0,0,0]});mist(P.U,as(M.room)==='p');U4(P.U.uRing,M.ring);
  const clr=()=>{gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);bnd(3,null);
  if(near||ms.length){gl.bindFramebuffer(gl.FRAMEBUFFER,rfb);gl.viewport(0,0,depth.rw,depth.rh);clr();U1(P.U.uMir,1);for(const q of vis)if(q.N[1]<=0&&dist(q)<26)paint(q);for(const q of lv)paint(q);for(const q of ov)if(q.N[1]<=0)paint(q);gl.depthMask(false);for(const q of cs)paint(q);gl.depthMask(true);real(ms,1,{E,I,F});bnd(3,rtx);gl.activeTexture(gl.TEXTURE3);gl.generateMipmap(gl.TEXTURE_2D);
@@ -946,11 +951,11 @@ const draw=()=>{const nw=S.t;fine(Math.min(.1,nw-(M.ft0??nw)));M.ft0=nw;size();t
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);bnd(3,null);gl.bindVertexArray(null);
  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,msf);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,dtx,0);gl.blitFramebuffer(0,0,W,Hh,0,0,W,Hh,gl.COLOR_BUFFER_BIT,gl.NEAREST);gl.blitFramebuffer(0,0,W,Hh,0,0,W,Hh,gl.DEPTH_BUFFER_BIT,gl.NEAREST);gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,null,0);
  // the eye looks at what is before it: how far the wall is, through the openings
- {let x=E[0],z=E[2],k=M.room,D=0;const dx=Math.sin(S.yaw),dz=Math.cos(S.yaw);for(let i=0;i<4&&ROOMS[k];i++){if(as(k)==='p'){D+=5;break}const r=ROOMS[k].r,tx=dx>0?(r[2]-x)/dx:dx<0?(r[0]-x)/dx:99,tz=dz>0?(r[3]-z)/dz:dz<0?(r[1]-z)/dz:99,t=Math.max(0,Math.min(tx,tz));D+=t;x+=dx*(t+.25);z+=dz*(t+.25);const n=roomAt(x,z),o=HOLES.find(o=>Math.hypot(o.x-x,o.z-z)<o.w/2+.1&&!(o.leaf&&o.an<.4));if(!o||!n||n===k||D>5)break;D+=.25;k=n}const w=Math.max(1.1,Math.min(4.5,D*.8));foc+=(w-foc)*.06;if(window.__hold)foc=w}
+ {let x=E[0],z=E[2],k=M.room,D=0;const dx=Math.sin(S.yaw),dz=Math.cos(S.yaw);for(let i=0;i<4&&ROOMS[k];i++){if(as(k)==='p'){D+=5;break}const r=ROOMS[k].r,tx=dx>0?(r[2]-x)/dx:dx<0?(r[0]-x)/dx:99,tz=dz>0?(r[3]-z)/dz:dz<0?(r[1]-z)/dz:99,t=Math.max(0,Math.min(tx,tz));D+=t;x+=dx*(t+.25);z+=dz*(t+.25);const n=roomAt(x,z),o=HOLES.find(o=>Math.hypot(o.x-x,o.z-z)<o.w/2+.1&&!(o.leaf&&o.an<.4));if(!o||!n||n===k||D>5)break;D+=.25;k=n}const w=Math.max(1.1,Math.min(4.5,D*.8));const t=Rm.ms?2.2:w;foc+=(t-foc)*.06;if(window.__hold)foc=t}
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,ct);gl.generateMipmap(gl.TEXTURE_2D);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.useProgram(post.P);u(post,{uT:S.t,uR:[cv.width,cv.height],uDk:M.dk,uYaw:S.yaw,uSnow:M.out||0,uIn:1-(M.out||0),uHub:hubby(),uGap:g||[0,0,0,0],uFo:foc,uSharp:M.sh=(M.sh??0)+((Rm.ms?1:0)-(M.sh??0))*(window.__hold?1:.06)});bind(post,'uC',0,ct);bind(post,'uDp',6,dtx);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
 // the entrance as one sees it from the snow, put into the picture that is being made. o: E, I, F, sh as the wood has them; go: 0 the light of the picture, 1 the room itself
 const inside=o=>{if(!ready.va)return;targets();const E=o.E,l=q=>ROOMS[q.k]&&q.k[0]==='v';gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth.b);gl.clear(gl.DEPTH_BUFFER_BIT);
- gl.bindVertexArray(vao);gl.useProgram(P.P);cache={};gl.uniform1i(P.U.uS,0);gl.uniform1i(P.U.uMl,1);gl.uniform1i(P.U.uMh,2);gl.uniform1i(P.U.uRf,3);gl.uniform1i(P.U.uLm,4);gl.uniform1i(P.U.uLn,5);u(P,{uE:E,uI:o.I,uF:o.F,uT:S.t,uR:[cv.width,cv.height],uVeil:0,uVf:[0,0,0],uLite:phone?1:0,uSh:o.sh,uGt:DOOR.gate,uGo:o.go,uFt:S.t,uMir:0});U4(P.U.uRing,[0,0,99,0]);bnd(3,null);
+ gl.bindVertexArray(vao);gl.useProgram(P.P);cache={};gl.uniform1i(P.U.uS,0);gl.uniform1i(P.U.uMl,1);gl.uniform1i(P.U.uMh,2);gl.uniform1i(P.U.uRf,3);gl.uniform1i(P.U.uLm,4);gl.uniform1i(P.U.uLn,5);u(P,{uE:E,uI:o.I,uF:o.F,uT:S.t,uR:[cv.width,cv.height],uVeil:0,uVf:[0,0,0],uLite:phone?1:0,uSh:o.sh,uGt:DOOR.gate,uGo:o.go,uFt:S.t,uMir:0});mist(P.U,false);U4(P.U.uRing,[0,0,99,0]);bnd(3,null);
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);const d=q=>Math.hypot(q.c[0]-E[0],q.c[2]-E[2]);
  real(['va','vs','vm'].filter(k=>ROOMS[k].ms&&ready[k]),0,{E,I:o.I,F:o.F,of:[0,-o.sh],gate:DOOR.gate,go:o.go});for(const q of quads.filter(l).sort((a,b)=>d(a)-d(b)))paint(q);for(const q of wet)if(l(q))paint(q);for(const q of over)if(l(q))paint(q);for(const h of leaves.hs)if(h.house){const w=h.w-.01;Object.assign(h.q,{O:[h.x,.012,h.z-w/2],A:[0,0,w],N:[-1,0,0],sz:[w,h.h],k:h.k});paint(h.q)}
  gl.disable(gl.DEPTH_TEST);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);gl.bindVertexArray(null)};
