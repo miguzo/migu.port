@@ -217,6 +217,24 @@ Everything else in them is CC0 1.0. No credit is required.
 
 Music: Emma Hensen. Video: Igor Dubreucq. The corridors, the house, the figures, the music and the voice come from the film.
 
+Photographs of old paper, under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cropped, recoloured and written on for the second room:
+
+| Photograph | By |
+|---|---|
+| [Abandoned List 2](https://www.flickr.com/photos/54272203@N03/6196232562) | MStewartPhotography |
+| [Graph Paper](https://www.flickr.com/photos/17557997@N02/4562203394) | Calsidyrose |
+| [Tattered Paper](https://www.flickr.com/photos/82518118@N00/4657277008) | 'Playingwithbrushes' |
+| [paper-texture-08](https://www.flickr.com/photos/28920179@N03/7585529248) | designshard |
+| [Weathered Paper IV](https://www.flickr.com/photos/21925654@N06/3730399705) | petercat.harris |
+| [paper-texture-11](https://www.flickr.com/photos/28920179@N03/7585534508) | designshard |
+| [vintage paper texture](https://www.flickr.com/photos/76533728@N00/6030107724) | pinkorchid_too (Sandra) |
+| [paper texture](https://www.flickr.com/photos/21408397@N03/4930020401) | dj pettitt |
+| [paper-texture-02](https://www.flickr.com/photos/28920179@N03/7585518160) | designshard |
+| [texture 139 vintage paper](https://www.flickr.com/photos/34413757@N02/5180681471) | Nasos3 |
+| [stained-paper-texture-1](https://www.flickr.com/photos/28920179@N03/3979322749) | designshard |
+| [stained-paper-texture-10](https://www.flickr.com/photos/28920179@N03/3980103014) | designshard |
+| [IMG_0011](https://www.flickr.com/photos/51035661423@N01/531446843) | greggman |
+
 Everything below is CC0 1.0. No credit is required.
 
 Photographs in the wood and in the snow:
